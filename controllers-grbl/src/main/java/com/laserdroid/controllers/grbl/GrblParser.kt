@@ -84,6 +84,7 @@ class GrblParser {
         var workCoordinates: List<Double?>? = null
         var offsetCoordinates: List<Double?>? = null
         var bufferValues: List<Int?>? = null
+        var overrideValues: List<Int?>? = null
 
         fields.drop(1).forEach { field ->
 
@@ -113,6 +114,13 @@ class GrblParser {
                 field.startsWith("Bf:") -> {
                     bufferValues = field
                         .substringAfter("Bf:")
+                        .split(",")
+                        .map { it.trim().toIntOrNull() }
+                }
+
+                field.startsWith("Ov:") -> {
+                    overrideValues = field
+                        .substringAfter("Ov:")
                         .split(",")
                         .map { it.trim().toIntOrNull() }
                 }
@@ -153,7 +161,8 @@ class GrblParser {
             offsetY = offsetCoordinates?.getOrNull(1),
             offsetZ = offsetCoordinates?.getOrNull(2),
             plannerBlocksFree = bufferValues?.getOrNull(0),
-            serialBytesFree = bufferValues?.getOrNull(1)
+            serialBytesFree = bufferValues?.getOrNull(1),
+            overrides = overrideValues
         )
     }
 
@@ -164,4 +173,4 @@ class GrblParser {
             .split(",")
             .map { it.trim().toDoubleOrNull() }
     }
-}
+}

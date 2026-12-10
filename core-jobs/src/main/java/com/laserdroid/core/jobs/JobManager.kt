@@ -12,7 +12,9 @@ import com.laserdroid.core.gcode.MachineProfile
 import com.laserdroid.core.gcode.toGCodeLines
 import com.laserdroid.core.gcode.useLines
 import com.laserdroid.core.machine.MachineManager
-import com.laserdroid.core.streaming.SendResponseStreamingEngine
+import com.laserdroid.core.streaming.StreamingEngine
+import com.laserdroid.core.streaming.StreamingMode
+import com.laserdroid.core.streaming.createStreamingEngine
 import com.laserdroid.core.streaming.StreamingFailure
 import com.laserdroid.core.streaming.StreamingState
 import kotlinx.coroutines.CancellationException
@@ -96,6 +98,20 @@ class JobManager(
 
     @Volatile
     private var stopping = false
+
+    /**
+     * Streaming mode used by the next job (start or recovery).
+     * Falls back to send/response if the controller lacks support.
+     */
+    @Volatile
+    var streamingMode: StreamingMode = StreamingMode.SEND_RESPONSE
+
+    /**
+     * Refuse START when the program, placed at the current work
+     * origin, leaves the machine travel ($130/$131).
+     */
+    @Volatile
+    var checkMachineLimits: Boolean = true
 
     /*
      * ------------------------------------------------------------
@@ -252,6 +268,18 @@ class JobManager(
             !current.state.canStart -> "Job state ${current.state}"
             analysis.hasErrors -> "Program has ${analysis.errorCount} blocking error(s)"
             analysis.executableCommands == 0 -> "Program is empty"
+            checkMachineLimits && analysis.changesCoordinates ->
+                MachineLimits.COORDINATES_CHANGED
+            checkMachineLimits -> analysis.totalBounds?.let { bounds ->
+                val settings = activeMachine.settings.value
+                MachineLimits.check(
+                    bounds = bounds,
+                    workOffset = activeController.workCoordinateOffset.value,
+                    travelX = settings[130]?.toDoubleOrNull(),
+                    travelY = settings[131]?.toDoubleOrNull(),
+                    machinePosition = activeMachine.snapshot.value.position
+                )
+            }
             else -> null
         }
 
@@ -555,7 +583,8 @@ class JobManager(
         alreadyDone: Int = 0,
         airAssist: Boolean = false
     ) {
-        val engine = SendResponseStreamingEngine(
+        val engine = createStreamingEngine(
+            mode = streamingMode,
             controller = activeController,
             ackInactivityTimeoutMillis = config.ackInactivityTimeoutMillis
         )
@@ -648,12 +677,14 @@ class JobManager(
                         bestEffort { activeController.stop() }
                         finish(
                             JobState.ERROR,
-                            "GRBL error:${reason.code ?: "?"} at line ${result.lineNumber}: ${result.command}"
+                            "GRBL ${activeController.describeError(reason.code)} " +
+                                    "at line ${result.lineNumber}: ${result.command}"
                         )
                     }
                     is StreamingFailure.Alarm -> finish(
                         JobState.ERROR,
-                        "GRBL ALARM:${reason.code ?: "?"} at line ${result.lineNumber}"
+                        "GRBL ${activeController.describeAlarm(reason.code)} " +
+                                "at line ${result.lineNumber}"
                     )
                     StreamingFailure.Timeout -> {
                         bestEffort { activeController.stop() }
@@ -733,7 +764,7 @@ class JobManager(
     }
 
     private suspend fun mirrorProgress(
-        engine: SendResponseStreamingEngine,
+        engine: StreamingEngine,
         offset: Int
     ) {
         engine.progress.collect { progress ->
@@ -752,7 +783,7 @@ class JobManager(
     }
 
     private fun mirrorProgressOnce(
-        engine: SendResponseStreamingEngine,
+        engine: StreamingEngine,
         offset: Int
     ) {
         val progress = engine.progress.value

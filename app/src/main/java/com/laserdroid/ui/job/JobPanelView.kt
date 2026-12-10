@@ -11,6 +11,8 @@ import android.widget.TextView
 import com.laserdroid.R
 import com.laserdroid.controllers.api.MachinePosition
 import com.laserdroid.controllers.api.MachineState
+import com.laserdroid.controllers.api.OverrideCommand
+import com.laserdroid.controllers.api.OverrideValues
 import com.laserdroid.core.gcode.GCodeAnalysis
 import com.laserdroid.core.jobs.JobSnapshot
 import com.laserdroid.core.jobs.JobState
@@ -36,6 +38,9 @@ class JobPanelView @JvmOverloads constructor(
     var onFrameRequested: (() -> Unit)? = null
     var onCenterRequested: (() -> Unit)? = null
 
+    /** Realtime speed / laser power override (also during a job). */
+    var onOverrideRequested: ((OverrideCommand) -> Unit)? = null
+
     private val preview: GCodePreviewView
     private val infoText: TextView
     private val statusText: TextView
@@ -49,6 +54,9 @@ class JobPanelView @JvmOverloads constructor(
     private val pauseButton: View
     private val resumeButton: View
     private val stopButton: View
+    private val feedResetButton: TextView
+    private val powerResetButton: TextView
+    private val overrideButtons: List<View>
 
     private var displayedAnalysis: GCodeAnalysis? = null
     private var jobSnapshot: JobSnapshot = JobSnapshot.EMPTY
@@ -73,6 +81,22 @@ class JobPanelView @JvmOverloads constructor(
         pauseButton = findViewById(R.id.buttonJobPause)
         resumeButton = findViewById(R.id.buttonJobResume)
         stopButton = findViewById(R.id.buttonJobStop)
+        feedResetButton = findViewById(R.id.buttonFeedReset)
+        powerResetButton = findViewById(R.id.buttonPowerReset)
+
+        val overrideActions = listOf(
+            R.id.buttonFeedMinus to OverrideCommand.FEED_MINUS_10,
+            R.id.buttonFeedReset to OverrideCommand.FEED_RESET,
+            R.id.buttonFeedPlus to OverrideCommand.FEED_PLUS_10,
+            R.id.buttonPowerMinus to OverrideCommand.SPINDLE_MINUS_10,
+            R.id.buttonPowerReset to OverrideCommand.SPINDLE_RESET,
+            R.id.buttonPowerPlus to OverrideCommand.SPINDLE_PLUS_10
+        )
+        overrideButtons = overrideActions.map { (id, command) ->
+            findViewById<View>(id).also { button ->
+                button.setOnClickListener { onOverrideRequested?.invoke(command) }
+            }
+        }
 
         openButton.setOnClickListener { onOpenRequested?.invoke() }
         frameButton.setOnClickListener { onFrameRequested?.invoke() }
@@ -133,6 +157,12 @@ class JobPanelView @JvmOverloads constructor(
         updateButtons()
     }
 
+    /** Overrides reported by the controller (Ov: field). */
+    fun updateOverrides(values: OverrideValues) {
+        feedResetButton.text = "SPEED\n${values.feedPercent}%"
+        powerResetButton.text = "POWER\n${values.spindlePercent}%"
+    }
+
     fun updateMachineState(state: MachineState) {
         machineState = state
         updateButtons()
@@ -167,6 +197,7 @@ class JobPanelView @JvmOverloads constructor(
         resumeButton.isEnabled = connected && state.canResume
         stopButton.isEnabled = connected && (state.isActive || framingActive)
         laserOffCheck.isEnabled = !state.isActive
+        overrideButtons.forEach { it.isEnabled = connected }
     }
 
     /*

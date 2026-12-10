@@ -54,6 +54,42 @@
             android:textSize="14sp"
             android:textStyle="bold" />
 
+        <Switch
+            android:id="@+id/switchCharacterCounting"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:paddingStart="6dp"
+            android:text="Fast streaming (character counting)"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="6dp"
+            android:paddingBottom="4dp"
+            android:text="Fills the GRBL buffer: smoother raster engraving. Off: one line at a time (send/response). Applies to the next job."
+            android:textColor="@color/ld_text_secondary"
+            android:textSize="11sp" />
+
+        <Switch
+            android:id="@+id/switchCheckLimits"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:paddingStart="6dp"
+            android:text="Check machine limits ($130/$131)"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="6dp"
+            android:paddingBottom="4dp"
+            android:text="START, FRAME and CENTER are refused when the program, placed at the work origin, leaves the machine travel."
+            android:textColor="@color/ld_text_secondary"
+            android:textSize="11sp" />
+
         <TextView
             style="@style/LdLabel"
             android:layout_width="match_parent"
@@ -175,6 +211,45 @@
                 android:layout_weight="1"
                 android:drawableTop="@drawable/ic_folder_open"
                 android:text="LIBRARY" />
+
+        </LinearLayout>
+
+        <TextView
+            style="@style/LdLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="14dp"
+            android:text="STATISTICS" />
+
+        <TextView
+            android:id="@+id/textStatistics"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="6dp"
+            android:paddingBottom="4dp"
+            android:textSize="13sp"
+            android:typeface="monospace" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/buttonLensCleaned"
+                style="@style/LdButton"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:text="LENS CLEANED" />
+
+            <TextView
+                android:id="@+id/buttonBeltsChecked"
+                style="@style/LdButton"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:text="BELTS CHECKED" />
 
         </LinearLayout>
 

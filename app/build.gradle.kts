@@ -12,8 +12,9 @@ android {
         applicationId = "com.laserdroid"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        // Raise both for every delivered iteration.
+        versionCode = 11
+        versionName = "0.11.0"
     }
 
     buildTypes {

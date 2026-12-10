@@ -5,6 +5,8 @@ import com.laserdroid.controllers.api.CommandResult
 import com.laserdroid.controllers.api.ControllerEvent
 import com.laserdroid.controllers.api.JogRequest
 import com.laserdroid.controllers.api.MachineState
+import com.laserdroid.controllers.api.OverrideCommand
+import com.laserdroid.controllers.api.OverrideValues
 import java.math.BigDecimal
 import java.math.RoundingMode
 import kotlin.math.hypot
@@ -612,6 +614,29 @@ class MachineManager(
             .setScale(3, RoundingMode.HALF_UP)
             .stripTrailingZeros()
             .toPlainString()
+    }
+
+    /**
+     * Realtime overrides reported by the controller (feed, rapid,
+     * laser power), in percent.
+     */
+    val overrides:
+            StateFlow<OverrideValues>
+        get() = controller.overrides
+
+    /**
+     * Realtime override (feed / rapid / laser power). Allowed at any
+     * time while connected, in particular during a job: it does not
+     * go through the line protocol.
+     */
+    suspend fun applyOverride(
+        command: OverrideCommand
+    ): Boolean {
+        if (!_snapshot.value.isConnected) {
+            return false
+        }
+        controller.applyOverride(command)
+        return true
     }
 
     /**

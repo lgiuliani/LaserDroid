@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.StateFlow
 private val NO_WORK_OFFSET: StateFlow<MachinePosition> =
     MutableStateFlow(MachinePosition.ZERO)
 
+private val NO_OVERRIDES: StateFlow<OverrideValues> =
+    MutableStateFlow(OverrideValues.DEFAULT)
+
 /**
  * Common abstraction of a CNC controller driver (GRBL, grblHAL...).
  *
@@ -37,6 +40,14 @@ interface CncController {
     val workCoordinateOffset:
             StateFlow<MachinePosition>
         get() = NO_WORK_OFFSET
+
+    /**
+     * Realtime overrides reported by the controller.
+     * Drivers without overrides expose 100 %.
+     */
+    val overrides:
+            StateFlow<OverrideValues>
+        get() = NO_OVERRIDES
 
     /** Features supported by the driver. */
     val capabilities:
@@ -102,8 +113,29 @@ interface CncController {
     suspend fun cancelJog()
 
     /**
+     * Realtime feed / rapid / power override. Ignored by drivers
+     * that do not declare [ControllerCapabilities.supportsOverrides].
+     */
+    suspend fun applyOverride(
+        command: OverrideCommand
+    ) = Unit
+
+    /**
+     * Opens a pipelined line channel for character-counting
+     * streaming, waiting for any pending line command first.
+     * Null when the driver only supports send/response.
+     */
+    suspend fun openLineStream(): LineStream? = null
+
+    /** Readable text of a rejection code, e.g. "error:22 Undefined feed rate". */
+    fun describeError(code: Int?): String = "error:${code ?: "?"}"
+
+    /** Readable text of an alarm code. */
+    fun describeAlarm(code: Int?): String = "ALARM:${code ?: "?"}"
+
+    /**
      * Releases the driver resources (internal coroutines).
      * The controller must not be used afterwards.
      */
     fun close() = Unit
-}
+}

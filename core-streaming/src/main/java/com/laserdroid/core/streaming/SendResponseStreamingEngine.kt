@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 class SendResponseStreamingEngine(
     private val controller: CncController,
     private val ackInactivityTimeoutMillis: Long = DEFAULT_ACK_TIMEOUT_MILLIS
-) {
+) : StreamingEngine {
 
     companion object {
         const val DEFAULT_ACK_TIMEOUT_MILLIS = 2_000L
@@ -31,7 +31,7 @@ class SendResponseStreamingEngine(
             StreamingState.Idle
         )
 
-    val state: StateFlow<StreamingState>
+    override val state: StateFlow<StreamingState>
         get() = _state
 
     private val _progress =
@@ -39,7 +39,7 @@ class SendResponseStreamingEngine(
             StreamingProgress.initial(0)
         )
 
-    val progress: StateFlow<StreamingProgress>
+    override val progress: StateFlow<StreamingProgress>
         get() = _progress
 
     /** Streams the executable lines of an in-memory [program]. */
@@ -64,7 +64,7 @@ class SendResponseStreamingEngine(
      * the controller buffer are not affected: stopping the machine is
      * the caller's responsibility (feed hold / reset).
      */
-    suspend fun execute(
+    override suspend fun execute(
         lines: Sequence<GCodeLine>,
         totalCommands: Int
     ): StreamingState {
@@ -219,4 +219,4 @@ class SendResponseStreamingEngine(
 
         return result
     }
-}
+}
