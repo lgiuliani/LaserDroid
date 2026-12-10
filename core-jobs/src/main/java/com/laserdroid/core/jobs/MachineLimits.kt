@@ -8,12 +8,23 @@ import java.util.Locale
  * Checks that a program, a frame or a point stays inside the machine
  * travel ($130 / $131) once placed at the current work origin (WCO).
  *
- * GRBL machine space is either positive, [0, travel] (no homing, or
- * homing that sets the origin at the corner), or negative,
- * [-travel, 0] (GRBL default after homing). The machine is taken as
- * negative when it reports a clearly negative machine coordinate.
+ * GRBL machine space is, per axis, either positive, [0, travel] (no
+ * homing, or homing that sets the origin at the corner), or negative,
+ * [-travel, 0] (GRBL default after homing, see $23). An axis is taken
+ * as negative when it reports a clearly negative machine coordinate.
  */
 object MachineLimits {
+
+    /** Every refusal starts with this text. */
+    const val PREFIX = "Machine limits: "
+
+    /** Refusal for programs whose offsets change while they run. */
+    const val COORDINATES_CHANGED = PREFIX +
+            "the program changes coordinates (G10/G28/G30/G53/G92), " +
+            "its machine position cannot be checked. " +
+            "Turn off 'Check machine limits' to run it."
+
+    fun isRefusal(reason: String): Boolean = reason.startsWith(PREFIX)
 
     /** Tolerance in millimeters (rounding, homing pull-off). */
     const val TOLERANCE_MM = 0.5
@@ -34,12 +45,12 @@ object MachineLimits {
             return null
         }
 
-        val negative = machinePosition.x < -TOLERANCE_MM ||
-                machinePosition.y < -TOLERANCE_MM
-        val lowX = if (negative) -travelX else 0.0
-        val highX = if (negative) 0.0 else travelX
-        val lowY = if (negative) -travelY else 0.0
-        val highY = if (negative) 0.0 else travelY
+        val negativeX = machinePosition.x < -TOLERANCE_MM
+        val negativeY = machinePosition.y < -TOLERANCE_MM
+        val lowX = if (negativeX) -travelX else 0.0
+        val highX = if (negativeX) 0.0 else travelX
+        val lowY = if (negativeY) -travelY else 0.0
+        val highY = if (negativeY) 0.0 else travelY
 
         val minX = bounds.minX + workOffset.x
         val maxX = bounds.maxX + workOffset.x
@@ -61,7 +72,7 @@ object MachineLimits {
         if (problems.isEmpty()) {
             return null
         }
-        return "Out of machine limits (machine coordinates): " +
+        return PREFIX + "out of the machine travel (machine coordinates): " +
                 problems.joinToString("; ") +
                 ". Move the work origin (SET ZERO) or resize the design."
     }

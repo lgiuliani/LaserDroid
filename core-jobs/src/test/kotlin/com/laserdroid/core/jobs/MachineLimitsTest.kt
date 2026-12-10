@@ -60,6 +60,17 @@ class MachineLimitsTest {
     }
 
     @Test
+    fun `travel sign is chosen per axis`() {
+        // X homed to the negative side, Y positive.
+        val head = MachinePosition(-200.0, 100.0, 0.0)
+        val offset = MachinePosition(-300.0, 50.0, 0.0)
+        assertNull(MachineLimits.check(square, offset, 400.0, 400.0, head))
+        val belowY = MachinePosition(-300.0, -100.0, 0.0)
+        val message = MachineLimits.check(square, belowY, 400.0, 400.0, head)
+        assertTrue(message!!.contains("Y -100.0 mm"), message)
+    }
+
+    @Test
     fun `unknown travel is not checked`() {
         assertNull(MachineLimits.check(GCodeBounds(0.0, 0.0, 9e3, 9e3), zero, null, 400.0, zero))
     }
@@ -88,7 +99,7 @@ class MachineLimitsTest {
 
         val refused = jobs.start(laserOff = true)
         assertIs<JobStartResult.Rejected>(refused)
-        assertTrue(refused.reason.contains("Out of machine limits"), refused.reason)
+        assertTrue(MachineLimits.isRefusal(refused.reason), refused.reason)
         assertEquals(0, transport.simulator.receivedCommands.count { it.startsWith("G1") })
 
         jobs.checkMachineLimits = false
@@ -96,6 +107,24 @@ class MachineLimitsTest {
         withTimeout(10_000) {
             while (jobs.snapshot.value.state != JobState.COMPLETED) delay(5)
         }
+        controller.close()
+    }
+
+    @Test
+    fun `program changing offsets is refused`() = runBlocking<Unit> {
+        val transport = FakeSerialTransport()
+        val controller = GrblController(transport)
+        val machine = MachineManager(controller, statusPollIntervalMillis = 20L)
+        machine.connect()
+        val jobs = JobManager(JobConfig(statusPollMillis = 20L))
+        jobs.attachMachine(controller, machine)
+        jobs.load(TextGCodeSource("g92.nc", "G92 X0 Y0\nG1 X10 Y10 F1000\nM5\n"))
+        withTimeout(5_000) {
+            while (machine.snapshot.value.machineState != MachineState.Idle) delay(5)
+        }
+        val refused = jobs.start(laserOff = true)
+        assertIs<JobStartResult.Rejected>(refused)
+        assertEquals(MachineLimits.COORDINATES_CHANGED, refused.reason)
         controller.close()
     }
 }

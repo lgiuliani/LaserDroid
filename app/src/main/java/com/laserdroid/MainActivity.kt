@@ -39,6 +39,7 @@ import com.laserdroid.controllers.api.MachineState
 import com.laserdroid.controllers.grbl.GrblMessages
 import com.laserdroid.core.jobs.JobSnapshot
 import com.laserdroid.core.jobs.LaserStatistics
+import com.laserdroid.core.jobs.MachineLimits
 import com.laserdroid.core.jobs.JobStartResult
 import com.laserdroid.core.jobs.RecoveryAssessment
 import com.laserdroid.core.jobs.RecoveryMode
@@ -94,6 +95,7 @@ class MainActivity : Activity() {
 
         private const val REQUEST_OPEN_GCODE = 4201
         private const val REQUEST_CAMERA = 4202
+        private const val REQUEST_NOTIFICATIONS = 4203
 
         private const val JOB_DISPLAY_REFRESH_MS = 1_000L
 
@@ -254,6 +256,7 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
 
         bindViews()
+        requestNotificationPermission()
         usbManager = getSystemService(USB_SERVICE) as UsbManager
         registerUsbPermissionReceiver()
 
@@ -1251,8 +1254,25 @@ class MainActivity : Activity() {
     }
 
     /* Out-of-limits refusals are shown in a dialog: the log line is easy to miss. */
+    /*
+     * Android 13+: notifications (job end, machine state) are off
+     * until the user grants POST_NOTIFICATIONS. Android shows the
+     * prompt at most twice; a refusal is kept.
+     */
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                REQUEST_NOTIFICATIONS
+            )
+        }
+    }
+
     private fun showRefusal(title: String, reason: String) {
-        if (!reason.startsWith("Out of machine limits")) return
+        if (!MachineLimits.isRefusal(reason)) return
         AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage(reason)

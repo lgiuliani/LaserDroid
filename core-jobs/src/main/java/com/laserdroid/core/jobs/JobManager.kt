@@ -268,6 +268,8 @@ class JobManager(
             !current.state.canStart -> "Job state ${current.state}"
             analysis.hasErrors -> "Program has ${analysis.errorCount} blocking error(s)"
             analysis.executableCommands == 0 -> "Program is empty"
+            checkMachineLimits && analysis.changesCoordinates ->
+                MachineLimits.COORDINATES_CHANGED
             checkMachineLimits -> analysis.totalBounds?.let { bounds ->
                 val settings = activeMachine.settings.value
                 MachineLimits.check(

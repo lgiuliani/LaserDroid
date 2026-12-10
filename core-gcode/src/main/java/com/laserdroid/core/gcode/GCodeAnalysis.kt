@@ -141,7 +141,13 @@ data class GCodeAnalysis(
     val warningCount: Int,
     val errorCount: Int,
 
-    val preview: GCodePreviewPath
+    val preview: GCodePreviewPath,
+
+    /**
+     * The program uses G10, G28, G30, G53 or G92: its bounds do not
+     * tell where the machine really goes.
+     */
+    val changesCoordinates: Boolean = false
 ) {
     val hasErrors: Boolean
         get() = errorCount > 0
