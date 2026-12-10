@@ -134,6 +134,9 @@ class GCodeAnalyzer(
 
         val preview = PreviewPathBuilder(maxPreviewSegments)
 
+        /* G10 / G28 / G30 / G53 / G92 seen: bounds are not machine-safe. */
+        private var changesCoordinates = false
+
         private var warnedArcPlane = false
         private var warnedInverseTime = false
 
@@ -278,6 +281,7 @@ class GCodeAnalyzer(
                             40 -> dwell = true
                             100, 280, 300, 920 -> {
                                 nonModalWithAxes = true
+                                changesCoordinates = true
                                 if (code == 280 || code == 300) {
                                     // Goes to a stored position, axes or not.
                                     positionKnown = false
@@ -288,11 +292,14 @@ class GCodeAnalyzer(
                                     "G${formatCode(value)} changes positions/offsets: preview may be inaccurate"
                                 )
                             }
-                            530 -> warn(
-                                lineNumber,
-                                GCodeWarningSeverity.WARNING,
-                                "G53 machine coordinates: preview may be inaccurate"
-                            )
+                            530 -> {
+                                changesCoordinates = true
+                                warn(
+                                    lineNumber,
+                                    GCodeWarningSeverity.WARNING,
+                                    "G53 machine coordinates: preview may be inaccurate"
+                                )
+                            }
                             170 -> planeXY = true
                             180, 190 -> planeXY = false
                             200 -> inches = true
@@ -655,7 +662,8 @@ class GCodeAnalyzer(
                 warnings = warnings.toList(),
                 warningCount = warningCount,
                 errorCount = errorCount,
-                preview = preview.build()
+                preview = preview.build(),
+                changesCoordinates = changesCoordinates
             )
         }
 

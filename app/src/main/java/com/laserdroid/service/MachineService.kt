@@ -41,7 +41,10 @@ import com.laserdroid.core.streaming.StreamingMode
 import com.laserdroid.core.gcode.FileGCodeSource
 import com.laserdroid.core.gcode.GCodeAnalysis
 import com.laserdroid.core.gcode.MachineProfile
+import com.laserdroid.core.gcode.GCodeBounds
 import com.laserdroid.core.jobs.JobManager
+import com.laserdroid.core.jobs.LaserStatistics
+import com.laserdroid.core.jobs.MachineLimits
 import com.laserdroid.core.jobs.JobSnapshot
 import com.laserdroid.core.jobs.JobState
 import com.laserdroid.core.jobs.WorkshopCommands
@@ -96,6 +99,8 @@ class MachineService : Service() {
         private const val NOTIFICATION_CHANNEL_ID = "laserdroid_machine"
         private const val NOTIFICATION_CHANNEL_NAME = "LaserDroid machine connection"
         private const val NOTIFICATION_ID = 1001
+        private const val JOB_CHANNEL_ID = "laserdroid_job_end"
+        private const val JOB_NOTIFICATION_ID = 1002
         private const val LIBRARY_DIRECTORY = "library"
         private const val LOG_DIRECTORY = "logs"
         private const val WAKE_LOCK_TAG = "LaserDroid:job"
@@ -442,6 +447,7 @@ class MachineService : Service() {
             settings.collect { value ->
                 logBook.level = value.logLevel
                 soundPlayer.enabled = value.soundsEnabled
+                jobManager.checkMachineLimits = value.checkMachineLimits
                 jobManager.streamingMode = if (value.characterCounting) {
                     StreamingMode.CHARACTER_COUNTING
                 } else {
@@ -740,11 +746,13 @@ class MachineService : Service() {
             }
             JobState.COMPLETED -> {
                 logBook.info("JOB COMPLETED$message")
-                soundPlayer.play(SoundPlayer.Sound.SUCCESS)
+                soundPlayer.play(SoundPlayer.Sound.JOB_DONE)
+                notifyJobFinished("Job completed", job)
             }
             JobState.ERROR -> {
                 logBook.error("JOB ERROR$message")
                 soundPlayer.play(SoundPlayer.Sound.ERROR)
+                notifyJobFinished("Job failed", job)
             }
             JobState.ABORTED -> {
                 logBook.warning("JOB ABORTED$message")
@@ -756,6 +764,7 @@ class MachineService : Service() {
 
         if (previous.state.isActive && !job.state.isActive) {
             recordHistory(job)
+            recordStatistics(job)
         }
     }
 
@@ -782,6 +791,71 @@ class MachineService : Service() {
             runCatching { historyStore.insert(entry) }
                 .onFailure { logBook.error("History not saved: ${it.message}") }
         }
+    }
+
+    /*
+     * Laser time and maintenance counters (SETTINGS > STATISTICS).
+     */
+    private fun recordStatistics(job: JobSnapshot) {
+        val started = job.startedAtMillis ?: return
+        val duration = (job.endedAtMillis ?: System.currentTimeMillis()) - started
+        serviceScope.launch {
+            var before = LaserStatistics()
+            var after = LaserStatistics()
+            runCatching {
+                settingsRepository.update { current ->
+                    before = current.statistics
+                    after = before.withJob(
+                        durationMillis = duration,
+                        laserOn = !job.laserOff,
+                        completed = job.state == JobState.COMPLETED
+                    )
+                    current.copy(statistics = after)
+                }
+            }.onFailure {
+                logBook.error("Statistics not saved: ${it.message}")
+                return@launch
+            }
+            if (after.lensDue && !before.lensDue) {
+                logBook.warning("MAINTENANCE: clean the laser lens (SETTINGS > STATISTICS).")
+                soundPlayer.play(SoundPlayer.Sound.WARNING)
+            }
+            if (after.beltsDue && !before.beltsDue) {
+                logBook.warning("MAINTENANCE: check belts and wheels (SETTINGS > STATISTICS).")
+                soundPlayer.play(SoundPlayer.Sound.WARNING)
+            }
+        }
+    }
+
+    /** Records a maintenance operation: its counter restarts at 0 h. */
+    fun recordMaintenance(lens: Boolean) {
+        updateSettings { current ->
+            current.copy(
+                statistics = if (lens) {
+                    current.statistics.withLensServiced()
+                } else {
+                    current.statistics.withBeltsServiced()
+                }
+            )
+        }
+        logBook.info(if (lens) "Lens cleaned." else "Belts checked.")
+    }
+
+    /*
+     * Refusal message when [bounds] (work coordinates) leave the
+     * machine travel at the current work origin, or null.
+     */
+    private fun limitViolation(manager: MachineManager, bounds: GCodeBounds): String? {
+        if (!settings.value.checkMachineLimits) return null
+        val controller = grblController ?: return null
+        val machineSettings = manager.settings.value
+        return MachineLimits.check(
+            bounds = bounds,
+            workOffset = controller.workCoordinateOffset.value,
+            travelX = machineSettings[130]?.toDoubleOrNull(),
+            travelY = machineSettings[131]?.toDoubleOrNull(),
+            machinePosition = manager.snapshot.value.position
+        )
     }
 
     suspend fun loadHistory(): List<JobHistoryEntry> =
@@ -862,6 +936,7 @@ class MachineService : Service() {
             return "Machine is not Idle"
         }
         if (framingJob?.isActive == true) return "Framing already running"
+        limitViolation(activeManager, bounds)?.let { return it }
 
         val current = settings.value
         val power = WorkshopCommands.powerValue(
@@ -960,6 +1035,7 @@ class MachineService : Service() {
         if (!activeManager.snapshot.value.canJog) return "Machine is not Idle"
 
         val (x, y) = WorkshopCommands.center(bounds)
+        limitViolation(activeManager, GCodeBounds(x, y, x, y))?.let { return it }
         val feed = settings.value.framingFeedRate
         logBook.info(String.format(Locale.US, "Move to job center X%.3f Y%.3f", x, y))
         serviceScope.launch {
@@ -1536,6 +1612,53 @@ class MachineService : Service() {
             setShowBadge(false)
         }
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+
+        // Job end: heads-up notification, LaserDroid plays its own sound.
+        val jobChannel = NotificationChannel(
+            JOB_CHANNEL_ID,
+            "LaserDroid job finished",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Job completed or failed"
+            setSound(null, null)
+            enableVibration(true)
+        }
+        getSystemService(NotificationManager::class.java).createNotificationChannel(jobChannel)
+    }
+
+    private fun notifyJobFinished(title: String, job: JobSnapshot) {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            1,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val duration = job.elapsedMillis(System.currentTimeMillis()) / 1_000L
+        val text = String.format(
+            Locale.US,
+            "%s - %d:%02d:%02d",
+            job.name ?: "job",
+            duration / 3_600L,
+            duration / 60L % 60L,
+            duration % 60L
+        ) + (job.message?.takeIf { job.state != JobState.COMPLETED }?.let { "\n$it" } ?: "")
+        val notification = NotificationCompat.Builder(this, JOB_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
+        runCatching {
+            getSystemService(NotificationManager::class.java)
+                .notify(JOB_NOTIFICATION_ID, notification)
+        }
     }
 
     private fun createNotification(title: String, content: String): Notification {

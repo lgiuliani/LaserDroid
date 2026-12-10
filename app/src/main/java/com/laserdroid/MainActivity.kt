@@ -38,6 +38,8 @@ import com.laserdroid.controllers.api.MachinePosition
 import com.laserdroid.controllers.api.MachineState
 import com.laserdroid.controllers.grbl.GrblMessages
 import com.laserdroid.core.jobs.JobSnapshot
+import com.laserdroid.core.jobs.LaserStatistics
+import com.laserdroid.core.jobs.MachineLimits
 import com.laserdroid.core.jobs.JobStartResult
 import com.laserdroid.core.jobs.RecoveryAssessment
 import com.laserdroid.core.jobs.RecoveryMode
@@ -93,6 +95,7 @@ class MainActivity : Activity() {
 
         private const val REQUEST_OPEN_GCODE = 4201
         private const val REQUEST_CAMERA = 4202
+        private const val REQUEST_NOTIFICATIONS = 4203
 
         private const val JOB_DISPLAY_REFRESH_MS = 1_000L
 
@@ -133,6 +136,8 @@ class MainActivity : Activity() {
     private lateinit var serverPanel: View
     private lateinit var zAxisSwitch: CompoundButton
     private lateinit var characterCountingSwitch: CompoundButton
+    private lateinit var checkLimitsSwitch: CompoundButton
+    private lateinit var statisticsText: TextView
     private lateinit var startOnBootSwitch: CompoundButton
     private lateinit var homeAppSwitch: CompoundButton
     private lateinit var bootHelpText: TextView
@@ -251,6 +256,7 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
 
         bindViews()
+        requestNotificationPermission()
         usbManager = getSystemService(USB_SERVICE) as UsbManager
         registerUsbPermissionReceiver()
 
@@ -326,6 +332,8 @@ class MainActivity : Activity() {
         serverPanel = findViewById(R.id.serverPanel)
         zAxisSwitch = findViewById(R.id.switchZAxis)
         characterCountingSwitch = findViewById(R.id.switchCharacterCounting)
+        checkLimitsSwitch = findViewById(R.id.switchCheckLimits)
+        statisticsText = findViewById(R.id.textStatistics)
         startOnBootSwitch = findViewById(R.id.switchStartOnBoot)
         homeAppSwitch = findViewById(R.id.switchHomeApp)
         bootHelpText = findViewById(R.id.textBootHelp)
@@ -1057,7 +1065,10 @@ class MainActivity : Activity() {
         jobPanelView.onOpenRequested = { showOpenDialog() }
         jobPanelView.onFrameRequested = { startFraming() }
         jobPanelView.onCenterRequested = {
-            machineService?.moveToJobCenter()?.let { appendLog("Move to center refused: $it") }
+            machineService?.moveToJobCenter()?.let {
+                appendLog("Move to center refused: $it")
+                showRefusal("CENTER refused", it)
+            }
         }
         jobPanelView.onStartRequested = { laserOff ->
             when {
@@ -1205,8 +1216,10 @@ class MainActivity : Activity() {
             ) {
                 JobStartResult.Started ->
                     appendLog(if (laserOff) "Job started (LASER OFF)." else "Job started (LASER ON).")
-                is JobStartResult.Rejected ->
+                is JobStartResult.Rejected -> {
                     appendLog("Job not started: ${result.reason}")
+                    showRefusal("START refused", result.reason)
+                }
             }
         }
     }
@@ -1236,7 +1249,57 @@ class MainActivity : Activity() {
         val refusal = service.startFraming()
         if (refusal != null) {
             appendLog("Framing refused: $refusal")
+            showRefusal("FRAME refused", refusal)
         }
+    }
+
+    /* Out-of-limits refusals are shown in a dialog: the log line is easy to miss. */
+    /*
+     * Android 13+: notifications (job end, machine state) are off
+     * until the user grants POST_NOTIFICATIONS. Android shows the
+     * prompt at most twice; a refusal is kept.
+     */
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                REQUEST_NOTIFICATIONS
+            )
+        }
+    }
+
+    private fun showRefusal(title: String, reason: String) {
+        if (!MachineLimits.isRefusal(reason)) return
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(reason)
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    private fun confirmMaintenance(question: String, action: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle("Maintenance")
+            .setMessage("$question The counter restarts at 0 h.")
+            .setPositiveButton("YES") { _, _ -> action() }
+            .setNegativeButton("CANCEL", null)
+            .show()
+    }
+
+    private fun formatStatistics(stats: LaserStatistics): String {
+        fun hours(millis: Long) = String.format(Locale.US, "%.1f h", millis / 3_600_000.0)
+        val lensDue = if (stats.lensDue) "  << DUE" else ""
+        val beltsDue = if (stats.beltsDue) "  << DUE" else ""
+        return "Laser time     ${hours(stats.laserMillis)}\n" +
+                "Job time       ${hours(stats.jobMillis)}\n" +
+                "Jobs completed ${stats.jobsCompleted}\n" +
+                "Lens  ${hours(stats.laserSinceLensMillis)} / " +
+                "${hours(LaserStatistics.LENS_INTERVAL_MILLIS)}$lensDue\n" +
+                "Belts ${hours(stats.laserSinceBeltsMillis)} / " +
+                "${hours(LaserStatistics.BELTS_INTERVAL_MILLIS)}$beltsDue"
     }
 
     /*
@@ -1606,6 +1669,19 @@ class MainActivity : Activity() {
                 machineService?.updateSettings { it.copy(characterCounting = checked) }
             }
         }
+        checkLimitsSwitch.setOnCheckedChangeListener { _, checked ->
+            if (!displayingSettings) {
+                machineService?.updateSettings { it.copy(checkMachineLimits = checked) }
+            }
+        }
+        findViewById<View>(R.id.buttonLensCleaned).setOnClickListener {
+            confirmMaintenance("Lens cleaned?") { machineService?.recordMaintenance(lens = true) }
+        }
+        findViewById<View>(R.id.buttonBeltsChecked).setOnClickListener {
+            confirmMaintenance("Belts and wheels checked?") {
+                machineService?.recordMaintenance(lens = false)
+            }
+        }
         startOnBootSwitch.setOnCheckedChangeListener { _, checked ->
             if (!displayingSettings) {
                 machineService?.updateSettings { it.copy(startOnBoot = checked) }
@@ -1715,6 +1791,8 @@ class MainActivity : Activity() {
         lowPowerChips.selectValue(settings.lowPowerPercent)
         zAxisSwitch.isChecked = settings.zAxisEnabled
         characterCountingSwitch.isChecked = settings.characterCounting
+        checkLimitsSwitch.isChecked = settings.checkMachineLimits
+        statisticsText.text = formatStatistics(settings.statistics)
         startOnBootSwitch.isChecked = settings.startOnBoot
         framingFeedChips.selectValue(settings.framingFeedRate)
         logLevelChips.selectValue(settings.logLevel.ordinal.toDouble())
