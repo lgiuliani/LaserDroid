@@ -467,7 +467,7 @@ class MainActivity : Activity() {
         /* Work coordinates (origin set with SET ZERO). */
         positionText.text = when {
             offline && zAxisEnabled -> "X ---.--- Y ---.--- Z --.---"
-            offline -> "X  ---.---  Y  ---.---"
+            offline -> "X ---.--- Y ---.---"
             zAxisEnabled -> String.format(
                 Locale.US,
                 "X%8.3f Y%8.3f Z%7.3f",
@@ -477,7 +477,7 @@ class MainActivity : Activity() {
             )
             else -> String.format(
                 Locale.US,
-                "X %8.3f  Y %8.3f",
+                "X%8.3f Y%8.3f",
                 snapshot.position.x - offset.x,
                 snapshot.position.y - offset.y
             )
