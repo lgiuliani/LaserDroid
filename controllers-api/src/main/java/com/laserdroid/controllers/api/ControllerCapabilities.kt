@@ -9,5 +9,7 @@ data class ControllerCapabilities(
     val supportsRealtimeCommands: Boolean = false,
     val supportsOverrides: Boolean = false,
     val supportsPositionReporting: Boolean = false,
-    val supportsSettings: Boolean = false
+    val supportsSettings: Boolean = false,
+    /** [CncController.openLineStream] is available. */
+    val supportsCharacterCounting: Boolean = false
 )

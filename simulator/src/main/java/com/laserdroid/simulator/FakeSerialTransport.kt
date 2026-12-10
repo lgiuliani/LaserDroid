@@ -90,9 +90,66 @@ class FakeSerialTransport : SerialTransport {
         val response =
             simulator.processCommand(command)
 
+        val held = synchronized(rxLock) {
+            pendingRxBytes += data.size
+            maxPendingRxBytes = maxOf(maxPendingRxBytes, pendingRxBytes)
+            if (holdAnswers) {
+                heldAnswers.addLast(data.size to response)
+            }
+            holdAnswers
+        }
+
+        if (held) {
+            return
+        }
+
+        synchronized(rxLock) { pendingRxBytes -= data.size }
+
         _incomingData.emit(
             "$response\n".encodeToByteArray()
         )
+    }
+
+    /*
+     * GRBL serial receive buffer simulation: a line stays in the
+     * buffer until it is answered.
+     */
+    private val rxLock = Any()
+
+    private val heldAnswers = ArrayDeque<Pair<Int, String>>()
+
+    /**
+     * When true, line answers are queued until [releaseAnswers]:
+     * simulates GRBL busy with long motions (planner full).
+     */
+    @Volatile
+    var holdAnswers: Boolean = false
+
+    /** Bytes of the lines received and not answered yet. */
+    var pendingRxBytes: Int = 0
+        private set
+
+    /** Highest [pendingRxBytes]: must stay within the 128-byte GRBL buffer. */
+    var maxPendingRxBytes: Int = 0
+        private set
+
+    /** Number of answers waiting for [releaseAnswers]. */
+    val heldAnswerCount: Int
+        get() = synchronized(rxLock) { heldAnswers.size }
+
+    /** Sends up to [count] held answers, oldest first. Returns the number sent. */
+    suspend fun releaseAnswers(count: Int = Int.MAX_VALUE): Int {
+        var released = 0
+        while (released < count) {
+            val answer = synchronized(rxLock) {
+                heldAnswers.removeFirstOrNull()?.also { (bytes, _) ->
+                    pendingRxBytes -= bytes
+                }
+            } ?: break
+            _incomingData.emit("${answer.second}\n".encodeToByteArray())
+            released++
+        }
+        return released
     }
 
     /**
@@ -171,4 +228,4 @@ class FakeSerialTransport : SerialTransport {
             text.encodeToByteArray()
         )
     }
-}
+}

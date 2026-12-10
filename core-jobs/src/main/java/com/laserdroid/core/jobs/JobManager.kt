@@ -12,7 +12,9 @@ import com.laserdroid.core.gcode.MachineProfile
 import com.laserdroid.core.gcode.toGCodeLines
 import com.laserdroid.core.gcode.useLines
 import com.laserdroid.core.machine.MachineManager
-import com.laserdroid.core.streaming.SendResponseStreamingEngine
+import com.laserdroid.core.streaming.StreamingEngine
+import com.laserdroid.core.streaming.StreamingMode
+import com.laserdroid.core.streaming.createStreamingEngine
 import com.laserdroid.core.streaming.StreamingFailure
 import com.laserdroid.core.streaming.StreamingState
 import kotlinx.coroutines.CancellationException
@@ -96,6 +98,13 @@ class JobManager(
 
     @Volatile
     private var stopping = false
+
+    /**
+     * Streaming mode used by the next job (start or recovery).
+     * Falls back to send/response if the controller lacks support.
+     */
+    @Volatile
+    var streamingMode: StreamingMode = StreamingMode.SEND_RESPONSE
 
     /*
      * ------------------------------------------------------------
@@ -551,7 +560,8 @@ class JobManager(
         alreadyDone: Int = 0,
         airAssist: Boolean = false
     ) {
-        val engine = SendResponseStreamingEngine(
+        val engine = createStreamingEngine(
+            mode = streamingMode,
             controller = activeController,
             ackInactivityTimeoutMillis = config.ackInactivityTimeoutMillis
         )
@@ -644,12 +654,14 @@ class JobManager(
                         runCatching { activeController.stop() }
                         finish(
                             JobState.ERROR,
-                            "GRBL error:${reason.code ?: "?"} at line ${result.lineNumber}: ${result.command}"
+                            "GRBL ${activeController.describeError(reason.code)} " +
+                                    "at line ${result.lineNumber}: ${result.command}"
                         )
                     }
                     is StreamingFailure.Alarm -> finish(
                         JobState.ERROR,
-                        "GRBL ALARM:${reason.code ?: "?"} at line ${result.lineNumber}"
+                        "GRBL ${activeController.describeAlarm(reason.code)} " +
+                                "at line ${result.lineNumber}"
                     )
                     StreamingFailure.Timeout -> {
                         runCatching { activeController.stop() }
@@ -729,7 +741,7 @@ class JobManager(
     }
 
     private suspend fun mirrorProgress(
-        engine: SendResponseStreamingEngine,
+        engine: StreamingEngine,
         offset: Int
     ) {
         engine.progress.collect { progress ->
@@ -748,7 +760,7 @@ class JobManager(
     }
 
     private fun mirrorProgressOnce(
-        engine: SendResponseStreamingEngine,
+        engine: StreamingEngine,
         offset: Int
     ) {
         val progress = engine.progress.value

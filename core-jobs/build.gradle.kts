@@ -13,13 +13,16 @@ kotlin {
 }
 dependencies {
     api(project(":core-gcode"))
-    implementation(project(":core-streaming"))
+    api(project(":core-streaming"))
     implementation(project(":core-machine"))
     implementation(project(":controllers-api"))
 
     implementation(libs.kotlinx.coroutines.core)
 
     testImplementation(kotlin("test"))
+    testImplementation(project(":controllers-grbl"))
+    testImplementation(project(":communication-api"))
+    testImplementation(project(":simulator"))
 }
 
 tasks.test {
