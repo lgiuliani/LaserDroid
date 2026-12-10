@@ -7,8 +7,10 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.laserdroid.core.jobs.LaserStatistics
 import com.laserdroid.core.remote.RemoteMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -35,6 +37,10 @@ data class AppSettings(
      * instead of send/response. Smoother raster engraving.
      */
     val characterCounting: Boolean = false,
+    /** Refuse START / FRAME / CENTER outside the machine travel ($130/$131). */
+    val checkMachineLimits: Boolean = true,
+    /** Cumulated laser time and maintenance counters. */
+    val statistics: LaserStatistics = LaserStatistics(),
     /** Start the service and the screen when the phone boots. */
     val startOnBoot: Boolean = false,
     val soundsEnabled: Boolean = true,
@@ -84,6 +90,12 @@ class SettingsRepository(
         val FRAMING_FEED = doublePreferencesKey("framing_feed_rate")
         val Z_AXIS = booleanPreferencesKey("z_axis_enabled")
         val CHARACTER_COUNTING = booleanPreferencesKey("character_counting")
+        val CHECK_LIMITS = booleanPreferencesKey("check_machine_limits")
+        val STAT_LASER = longPreferencesKey("stat_laser_millis")
+        val STAT_JOB = longPreferencesKey("stat_job_millis")
+        val STAT_JOBS = intPreferencesKey("stat_jobs_completed")
+        val STAT_LENS = longPreferencesKey("stat_lens_serviced_at")
+        val STAT_BELTS = longPreferencesKey("stat_belts_serviced_at")
         val START_ON_BOOT = booleanPreferencesKey("start_on_boot")
         val SOUNDS = booleanPreferencesKey("sounds_enabled")
         val LOG_LEVEL = stringPreferencesKey("log_level")
@@ -117,6 +129,12 @@ class SettingsRepository(
             preferences[Keys.FRAMING_FEED] = updated.framingFeedRate
             preferences[Keys.Z_AXIS] = updated.zAxisEnabled
             preferences[Keys.CHARACTER_COUNTING] = updated.characterCounting
+            preferences[Keys.CHECK_LIMITS] = updated.checkMachineLimits
+            preferences[Keys.STAT_LASER] = updated.statistics.laserMillis
+            preferences[Keys.STAT_JOB] = updated.statistics.jobMillis
+            preferences[Keys.STAT_JOBS] = updated.statistics.jobsCompleted
+            preferences[Keys.STAT_LENS] = updated.statistics.lensServicedAtMillis
+            preferences[Keys.STAT_BELTS] = updated.statistics.beltsServicedAtMillis
             preferences[Keys.START_ON_BOOT] = updated.startOnBoot
             preferences[Keys.SOUNDS] = updated.soundsEnabled
             preferences[Keys.LOG_LEVEL] = updated.logLevel.name
@@ -145,6 +163,14 @@ class SettingsRepository(
             zAxisEnabled = preferences[Keys.Z_AXIS] ?: defaults.zAxisEnabled,
             characterCounting = preferences[Keys.CHARACTER_COUNTING]
                 ?: defaults.characterCounting,
+            checkMachineLimits = preferences[Keys.CHECK_LIMITS] ?: defaults.checkMachineLimits,
+            statistics = LaserStatistics(
+                laserMillis = preferences[Keys.STAT_LASER] ?: 0L,
+                jobMillis = preferences[Keys.STAT_JOB] ?: 0L,
+                jobsCompleted = preferences[Keys.STAT_JOBS] ?: 0,
+                lensServicedAtMillis = preferences[Keys.STAT_LENS] ?: 0L,
+                beltsServicedAtMillis = preferences[Keys.STAT_BELTS] ?: 0L
+            ),
             startOnBoot = preferences[Keys.START_ON_BOOT] ?: defaults.startOnBoot,
             soundsEnabled = preferences[Keys.SOUNDS] ?: defaults.soundsEnabled,
             logLevel = preferences[Keys.LOG_LEVEL]

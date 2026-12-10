@@ -22,7 +22,10 @@ class SoundPlayer {
         DISCONNECT,
 
         /** Program received from LaserGRBL. */
-        RECEIVED
+        RECEIVED,
+
+        /** Job completed: long fanfare on the alarm stream (workshop noise). */
+        JOB_DONE
     }
 
     /** Frequency (Hz, 0 = silence) and duration (ms). */
@@ -57,6 +60,13 @@ class SoundPlayer {
         Sound.RECEIVED -> listOf(
             Note(1318.5, 80), Note(0.0, 40), Note(1568.0, 80), Note(0.0, 40), Note(2093.0, 160)
         )
+        // Rising fanfare, played three times.
+        Sound.JOB_DONE -> List(3) {
+            listOf(
+                Note(784.0, 130), Note(1046.5, 130), Note(1318.5, 130),
+                Note(1568.0, 360), Note(0.0, 300)
+            )
+        }.flatten()
     }
 
     fun play(sound: Sound) {
@@ -74,7 +84,13 @@ class SoundPlayer {
             track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setUsage(
+                            if (sound == Sound.JOB_DONE) {
+                                AudioAttributes.USAGE_ALARM
+                            } else {
+                                AudioAttributes.USAGE_NOTIFICATION
+                            }
+                        )
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build()
                 )

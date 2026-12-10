@@ -106,6 +106,13 @@ class JobManager(
     @Volatile
     var streamingMode: StreamingMode = StreamingMode.SEND_RESPONSE
 
+    /**
+     * Refuse START when the program, placed at the current work
+     * origin, leaves the machine travel ($130/$131).
+     */
+    @Volatile
+    var checkMachineLimits: Boolean = true
+
     /*
      * ------------------------------------------------------------
      * Machine attachment
@@ -261,6 +268,16 @@ class JobManager(
             !current.state.canStart -> "Job state ${current.state}"
             analysis.hasErrors -> "Program has ${analysis.errorCount} blocking error(s)"
             analysis.executableCommands == 0 -> "Program is empty"
+            checkMachineLimits -> analysis.totalBounds?.let { bounds ->
+                val settings = activeMachine.settings.value
+                MachineLimits.check(
+                    bounds = bounds,
+                    workOffset = activeController.workCoordinateOffset.value,
+                    travelX = settings[130]?.toDoubleOrNull(),
+                    travelY = settings[131]?.toDoubleOrNull(),
+                    machinePosition = activeMachine.snapshot.value.position
+                )
+            }
             else -> null
         }
 
