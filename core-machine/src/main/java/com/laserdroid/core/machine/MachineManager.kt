@@ -573,7 +573,7 @@ class MachineManager(
                     )
 
                 if (result != CommandResult.Acknowledged) {
-                    runCatching { controller.stop() }
+                    resetQuietly()
                     return MachineOperationResult.CommandRejected(result)
                 }
             }
@@ -1117,5 +1117,16 @@ class MachineManager(
         backgroundPollJob?.cancel()
 
         scope.cancel()
+    }
+
+    /* Soft reset after a refused framing command; link errors ignored. */
+    private suspend fun resetQuietly() {
+        try {
+            controller.stop()
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            // Link lost: reported by the connection state.
+        }
     }
 }

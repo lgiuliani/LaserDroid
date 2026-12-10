@@ -133,12 +133,12 @@ class LiveStreamServer(
     }
 
     fun stop() {
-        runCatching { serverSocket?.close() }
+        closeQuietly(serverSocket)
         serverSocket = null
         acceptJob?.cancel()
         acceptJob = null
         synchronized(clients) {
-            clients.forEach { runCatching { it.close() } }
+            clients.forEach { closeQuietly(it) }
             clients.clear()
         }
         _state.value = ServerState.Stopped
@@ -160,7 +160,7 @@ class LiveStreamServer(
         } catch (exception: Exception) {
             // Client gone.
         } finally {
-            runCatching { socket.close() }
+            closeQuietly(socket)
             synchronized(clients) { clients -= socket }
         }
     }

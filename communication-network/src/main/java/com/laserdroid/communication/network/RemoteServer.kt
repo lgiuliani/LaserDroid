@@ -115,12 +115,12 @@ class RemoteServer(
     }
 
     fun stop() {
-        runCatching { serverSocket?.close() }
+        closeQuietly(serverSocket)
         serverSocket = null
         acceptJob?.cancel()
         acceptJob = null
         synchronized(clients) {
-            clients.forEach { runCatching { it.close() } }
+            clients.forEach { closeQuietly(it) }
             clients.clear()
         }
         _state.value = ServerState.Stopped
@@ -148,7 +148,7 @@ class RemoteServer(
 
             val refusal = handler.onConnected(current)
             if (refusal != null) {
-                runCatching { current.send("$refusal\r\n".toByteArray()) }
+                sendQuietly { current.send("$refusal\r\n".toByteArray()) }
                 endpoint = null
                 return
             }
@@ -162,8 +162,8 @@ class RemoteServer(
         } catch (exception: Exception) {
             // Connection lost: reported through onDisconnected.
         } finally {
-            endpoint?.let { runCatching { handler.onDisconnected(it) } }
-            runCatching { socket.close() }
+            endpoint?.let { sendQuietly { handler.onDisconnected(it) } }
+            closeQuietly(socket)
             synchronized(clients) { clients -= socket }
         }
     }
@@ -187,7 +187,7 @@ class RemoteServer(
             val frame = withContext(ioDispatcher) { WebSocketProtocol.readFrame(input) }
             when (frame.opcode) {
                 WebSocketProtocol.OPCODE_CLOSE -> {
-                    runCatching { endpoint.sendFrame(WebSocketProtocol.OPCODE_CLOSE, ByteArray(0)) }
+                    sendQuietly { endpoint.sendFrame(WebSocketProtocol.OPCODE_CLOSE, ByteArray(0)) }
                     return
                 }
                 WebSocketProtocol.OPCODE_PING ->
@@ -249,7 +249,7 @@ class RemoteServer(
         }
 
         override fun close() {
-            runCatching { socket.close() }
+            closeQuietly(socket)
         }
     }
 }

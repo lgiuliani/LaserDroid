@@ -5,6 +5,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
 import com.hoho.android.usbserial.driver.UsbSerialPort
+import java.io.IOException
 import com.hoho.android.usbserial.driver.UsbSerialProber
 import com.hoho.android.usbserial.util.SerialInputOutputManager
 
@@ -114,9 +115,7 @@ class UsbSerialConnection(
 
         } catch (exception: Exception) {
 
-            runCatching {
-                port.close()
-            }
+            closePortQuietly(port)
 
             connection.close()
 
@@ -133,9 +132,7 @@ class UsbSerialConnection(
         ioManager?.stop()
         ioManager = null
 
-        runCatching {
-            serialPort?.close()
-        }
+        serialPort?.let { closePortQuietly(it) }
 
         deviceConnection?.close()
 
@@ -158,5 +155,14 @@ class UsbSerialConnection(
             data,
             2_000
         )
+    }
+
+    /* The device may already be gone: a close failure is expected. */
+    private fun closePortQuietly(port: UsbSerialPort) {
+        try {
+            port.close()
+        } catch (exception: IOException) {
+            // Port already closed or device removed.
+        }
     }
 }

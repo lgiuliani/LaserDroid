@@ -1392,7 +1392,7 @@ class MachineService : Service() {
             }.onFailure { exception ->
                 if (camera) {
                     logBook.warning("Camera service type refused (open LaserDroid): ${exception.message}")
-                    runCatching {
+                    val _ = runCatching {
                         ServiceCompat.startForeground(
                             this,
                             NOTIFICATION_ID,

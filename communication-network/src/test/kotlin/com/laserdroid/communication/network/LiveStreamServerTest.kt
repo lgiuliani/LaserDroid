@@ -156,7 +156,7 @@ class LiveStreamServerTest {
             assertTrue(get(port, "/logout").first.contains("Max-Age=0"))
 
             // Brute force: locked after 10 wrong keys, even the right key.
-            repeat(8) { get(port, "/status?key=9$it").first } // + 1 wrong key above
+            repeat(8) { get(port, "/status?key=9$it") } // + 1 wrong key above
             assertTrue(get(port, "/status?key=1234").first.startsWith("HTTP/1.1 200"))
             assertTrue(get(port, "/status?key=0").first.startsWith("HTTP/1.1 401"))
             assertTrue(get(port, "/status?key=1234").first.startsWith("HTTP/1.1 429"))
