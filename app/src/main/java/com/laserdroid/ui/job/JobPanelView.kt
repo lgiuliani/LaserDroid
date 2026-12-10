@@ -16,7 +16,6 @@ import com.laserdroid.controllers.api.OverrideValues
 import com.laserdroid.core.gcode.GCodeAnalysis
 import com.laserdroid.core.jobs.JobSnapshot
 import com.laserdroid.core.jobs.JobState
-import com.laserdroid.ui.common.ChoiceChipsView
 import java.util.Locale
 
 /**
@@ -46,8 +45,8 @@ class JobPanelView @JvmOverloads constructor(
     private val infoText: TextView
     private val statusText: TextView
     private val progressBar: ProgressBar
-    /* Run mode: 0 = TEST (laser off, dry run), 1 = ENGRAVE (laser on). */
-    private val modeChips: ChoiceChipsView
+    /* Dry run: the job runs with the laser off. */
+    private val laserOffCheck: CompoundButton
     private val openButton: View
     private val startButton: TextView
     private val frameButton: View
@@ -68,11 +67,6 @@ class JobPanelView @JvmOverloads constructor(
     private var machineTravelY: Double? = null
     private var framingActive = false
 
-    private companion object {
-        const val MODE_TEST = 0.0
-        const val MODE_ENGRAVE = 1.0
-    }
-
     init {
         LayoutInflater.from(context).inflate(R.layout.view_job_panel, this, true)
 
@@ -80,7 +74,7 @@ class JobPanelView @JvmOverloads constructor(
         infoText = findViewById(R.id.textJobInfo)
         statusText = findViewById(R.id.textJobStatus)
         progressBar = findViewById(R.id.progressJob)
-        modeChips = findViewById(R.id.chipsJobMode)
+        laserOffCheck = findViewById(R.id.checkJobLaserOff)
         openButton = findViewById(R.id.buttonJobOpen)
         startButton = findViewById(R.id.buttonJobStart)
         frameButton = findViewById(R.id.buttonJobFrame)
@@ -106,11 +100,6 @@ class JobPanelView @JvmOverloads constructor(
             }
         }
 
-        modeChips.setChoices(listOf(MODE_TEST, MODE_ENGRAVE), MODE_TEST) { value ->
-            if (value == MODE_TEST) "TEST" else "ENGRAVE"
-        }
-        modeChips.onValueSelected = { updateButtons() }
-
         openButton.setOnClickListener { onOpenRequested?.invoke() }
         frameButton.setOnClickListener { onFrameRequested?.invoke() }
         centerButton.setOnClickListener { onCenterRequested?.invoke() }
@@ -125,12 +114,11 @@ class JobPanelView @JvmOverloads constructor(
         updateButtons()
     }
 
-    /** TEST mode selected: the job runs with the laser off (dry run). */
+    /** Dry run selected: the job runs with the laser off. */
     var isLaserOffChecked: Boolean
-        get() = modeChips.selectedValue == MODE_TEST
+        get() = laserOffCheck.isChecked
         set(value) {
-            modeChips.selectValue(if (value) MODE_TEST else MODE_ENGRAVE)
-            updateButtons()
+            laserOffCheck.isChecked = value
         }
 
     /** Air assist (M8/M9) during the next job. */
@@ -202,11 +190,7 @@ class JobPanelView @JvmOverloads constructor(
                 state.canStart &&
                 jobSnapshot.analysis != null &&
                 idle
-        startButton.text = when {
-            jobSnapshot.isRecoverable -> "RECOVER"
-            isLaserOffChecked -> "START TEST"
-            else -> "START"
-        }
+        startButton.text = if (jobSnapshot.isRecoverable) "RECOVER" else "START"
         frameButton.isEnabled = connected &&
                 idle &&
                 !state.isActive &&
@@ -226,7 +210,7 @@ class JobPanelView @JvmOverloads constructor(
         }
         pauseButton.isEnabled = connected && (state.canPause || state.canResume)
         stopButton.isEnabled = connected && (state.isActive || framingActive)
-        modeChips.isEnabled = !state.isActive
+        laserOffCheck.isEnabled = !state.isActive
         overrideButtons.forEach { it.isEnabled = connected }
     }
 

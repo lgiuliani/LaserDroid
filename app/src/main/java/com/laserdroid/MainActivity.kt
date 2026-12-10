@@ -152,7 +152,6 @@ class MainActivity : Activity() {
     private lateinit var zAxisSwitch: CompoundButton
     private lateinit var characterCountingSwitch: CompoundButton
     private lateinit var checkLimitsSwitch: CompoundButton
-    private lateinit var statisticsText: TextView
     private lateinit var startOnBootSwitch: CompoundButton
     private lateinit var homeAppSwitch: CompoundButton
     private lateinit var bootHelpText: TextView
@@ -355,7 +354,6 @@ class MainActivity : Activity() {
         zAxisSwitch = findViewById(R.id.switchZAxis)
         characterCountingSwitch = findViewById(R.id.switchCharacterCounting)
         checkLimitsSwitch = findViewById(R.id.switchCheckLimits)
-        statisticsText = findViewById(R.id.textStatistics)
         startOnBootSwitch = findViewById(R.id.switchStartOnBoot)
         homeAppSwitch = findViewById(R.id.switchHomeApp)
         bootHelpText = findViewById(R.id.textBootHelp)
@@ -522,6 +520,7 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.buttonUnlock).setOnClickListener { unlockMachine() }
         findViewById<View>(R.id.buttonReset).setOnClickListener { confirmSoftReset() }
         findViewById<View>(R.id.buttonClearLog).setOnClickListener { clearLog() }
+        findViewById<View>(R.id.buttonStatistics).setOnClickListener { showStatisticsDialog() }
         findViewById<View>(R.id.buttonSendCommand).setOnClickListener { sendConsoleCommand() }
 
         commandInput.setOnEditorActionListener { _, actionId, _ ->
@@ -1391,6 +1390,24 @@ class MainActivity : Activity() {
             .show()
     }
 
+    /* MACHINE > STATS: laser hours and maintenance counters. */
+    private fun showStatisticsDialog() {
+        val service = machineService ?: return
+        AlertDialog.Builder(this)
+            .setTitle("Statistics")
+            .setMessage(formatStatistics(service.settings.value.statistics))
+            .setPositiveButton("LENS CLEANED") { _, _ ->
+                confirmMaintenance("Lens cleaned?") { service.recordMaintenance(lens = true) }
+            }
+            .setNeutralButton("BELTS CHECKED") { _, _ ->
+                confirmMaintenance("Belts and wheels checked?") {
+                    service.recordMaintenance(lens = false)
+                }
+            }
+            .setNegativeButton("CLOSE", null)
+            .show()
+    }
+
     private fun confirmMaintenance(question: String, action: () -> Unit) {
         AlertDialog.Builder(this)
             .setTitle("Maintenance")
@@ -1841,14 +1858,6 @@ class MainActivity : Activity() {
                 machineService?.updateSettings { it.copy(checkMachineLimits = checked) }
             }
         }
-        findViewById<View>(R.id.buttonLensCleaned).setOnClickListener {
-            confirmMaintenance("Lens cleaned?") { machineService?.recordMaintenance(lens = true) }
-        }
-        findViewById<View>(R.id.buttonBeltsChecked).setOnClickListener {
-            confirmMaintenance("Belts and wheels checked?") {
-                machineService?.recordMaintenance(lens = false)
-            }
-        }
         startOnBootSwitch.setOnCheckedChangeListener { _, checked ->
             if (!displayingSettings) {
                 machineService?.updateSettings { it.copy(startOnBoot = checked) }
@@ -1958,7 +1967,6 @@ class MainActivity : Activity() {
         zAxisSwitch.isChecked = settings.zAxisEnabled
         characterCountingSwitch.isChecked = settings.characterCounting
         checkLimitsSwitch.isChecked = settings.checkMachineLimits
-        statisticsText.text = formatStatistics(settings.statistics)
         startOnBootSwitch.isChecked = settings.startOnBoot
         framingFeedChips.selectValue(settings.framingFeedRate)
         logLevelChips.selectValue(settings.logLevel.ordinal.toDouble())

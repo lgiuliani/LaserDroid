@@ -107,18 +107,24 @@
 
     </LinearLayout>
 
-    <!-- Run mode (TEST = laser off / ENGRAVE) and air assist. -->
+    <!-- Dry run (laser off) and air assist. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="48dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <com.laserdroid.ui.common.ChoiceChipsView
-            android:id="@+id/chipsJobMode"
+        <Switch
+            android:id="@+id/checkJobLaserOff"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="1.6" />
+            android:layout_weight="1.3"
+            android:checked="true"
+            android:paddingStart="4dp"
+            android:paddingEnd="8dp"
+            android:text="@string/job_dry_run"
+            android:textSize="14sp"
+            android:textStyle="bold" />
 
         <Switch
             android:id="@+id/switchJobAir"

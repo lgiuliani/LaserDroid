@@ -11,7 +11,9 @@
     <string name="job_open">OPEN</string>
     <string name="job_frame">FRAME</string>
     <string name="job_center">CENTER</string>
-    <string name="job_start">START TEST</string>
+    <string name="job_start">START</string>
+    <string name="job_dry_run">Dry run (laser off)</string>
+    <string name="console_statistics">STATS</string>
     <string name="job_pause">PAUSE</string>
     <string name="job_resume">RESUME</string>
     <string name="job_stop">STOP</string>
@@ -70,8 +72,5 @@
     <string name="settings_log_level">LOG LEVEL</string>
     <string name="settings_notification_sounds">Notification sounds</string>
     <string name="settings_test">TEST</string>
-    <string name="settings_statistics">STATISTICS</string>
-    <string name="settings_lens_cleaned">LENS CLEANED</string>
-    <string name="settings_belts_checked">BELTS CHECKED</string>
     <string name="settings_quit_laserdroid">QUIT LASERDROID</string>
 </resources>

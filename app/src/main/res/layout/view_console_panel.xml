@@ -79,6 +79,15 @@
             android:drawableTop="@drawable/ic_delete"
             android:text="@string/console_clear" />
 
+        <TextView
+            android:id="@+id/buttonStatistics"
+            style="@style/LdButton"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:drawableTop="@drawable/ic_info"
+            android:text="@string/console_statistics" />
+
     </LinearLayout>
 
     <LinearLayout
