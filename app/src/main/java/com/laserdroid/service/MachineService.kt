@@ -298,7 +298,16 @@ class MachineService : Service() {
         refreshWakeLocks()
         observeAutoShutdown()
 
-        logBook.info("LaserDroid service started.")
+        logBook.info("LaserDroid $appVersion service started.")
+    }
+
+    /** "0.10.0 (10)", from the installed package (versionName / versionCode). */
+    val appVersion: String by lazy {
+        runCatching {
+            @Suppress("DEPRECATION")
+            val info = packageManager.getPackageInfo(packageName, 0)
+            "${info.versionName} (${info.longVersionCode})"
+        }.getOrDefault("?")
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
