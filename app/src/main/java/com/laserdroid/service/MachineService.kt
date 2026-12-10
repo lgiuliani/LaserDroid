@@ -37,6 +37,7 @@ import com.laserdroid.controllers.api.ControllerEvent
 import com.laserdroid.controllers.api.MachinePosition
 import com.laserdroid.controllers.api.MachineState
 import com.laserdroid.controllers.grbl.GrblController
+import com.laserdroid.core.streaming.StreamingMode
 import com.laserdroid.core.gcode.FileGCodeSource
 import com.laserdroid.core.gcode.GCodeAnalysis
 import com.laserdroid.core.gcode.MachineProfile
@@ -432,6 +433,11 @@ class MachineService : Service() {
             settings.collect { value ->
                 logBook.level = value.logLevel
                 soundPlayer.enabled = value.soundsEnabled
+                jobManager.streamingMode = if (value.characterCounting) {
+                    StreamingMode.CHARACTER_COUNTING
+                } else {
+                    StreamingMode.SEND_RESPONSE
+                }
                 // Read by BootReceiver, before DataStore is available.
                 BootReceiver.setStartOnBoot(applicationContext, value.startOnBoot)
                 remoteManager.apply(
@@ -645,9 +651,9 @@ class MachineService : Service() {
                         logBook.info(event.message)
                     }
                     is ControllerEvent.ErrorReceived ->
-                        logBook.error("GRBL error:${event.code ?: "?"}")
+                        logBook.error("GRBL ${event.message}")
                     is ControllerEvent.AlarmReceived ->
-                        logBook.error("GRBL ALARM:${event.code ?: "?"}")
+                        logBook.error("GRBL ${event.message}")
                     is ControllerEvent.ResetDetected ->
                         logBook.warning("GRBL restarted: ${event.banner}")
                     ControllerEvent.Connected,

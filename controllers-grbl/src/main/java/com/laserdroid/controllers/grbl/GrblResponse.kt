@@ -29,7 +29,9 @@ sealed interface GrblResponse {
         val offsetY: Double? = null,
         val offsetZ: Double? = null,
         val plannerBlocksFree: Int? = null,
-        val serialBytesFree: Int? = null
+        val serialBytesFree: Int? = null,
+        /** `Ov:feed,rapid,spindle` (%), only in some reports. */
+        val overrides: List<Int?>? = null
     ) : GrblResponse
 
     data class Message(
@@ -45,4 +47,4 @@ sealed interface GrblResponse {
         val value: String
     ) : GrblResponse
 
-}
+}

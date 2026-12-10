@@ -7,6 +7,9 @@ import com.laserdroid.controllers.api.CommandResult
 import com.laserdroid.controllers.api.ControllerCapabilities
 import com.laserdroid.controllers.api.ControllerEvent
 import com.laserdroid.controllers.api.JogRequest
+import com.laserdroid.controllers.api.LineStream
+import com.laserdroid.controllers.api.OverrideCommand
+import com.laserdroid.controllers.api.OverrideValues
 import com.laserdroid.controllers.api.MachinePosition
 import com.laserdroid.controllers.api.MachineState
 import kotlinx.coroutines.CancellationException
@@ -16,6 +19,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +42,8 @@ import kotlin.time.Duration.Companion.milliseconds
  *   [workCoordinateOffset].
  * - A startup banner means GRBL restarted: the pending command is
  *   completed with [CommandResult.Reset].
+ * - [openLineStream] gives the line protocol to a character-counting
+ *   streamer: answers are then routed to the stream, in order.
  *
  * Call [close] when the controller is discarded.
  */
@@ -72,6 +78,23 @@ class GrblController(
         get() = _workCoordinateOffset
 
     private val commandMutex = Mutex()
+
+    private val _overrides =
+        MutableStateFlow(OverrideValues.DEFAULT)
+
+    override val overrides: StateFlow<OverrideValues>
+        get() = _overrides
+
+    /*
+     * Character-counting stream owning the line protocol, and number
+     * of answers still expected for lines of a closed stream (they
+     * must not acknowledge the next command). Guarded by streamLock.
+     */
+    private val streamLock = Any()
+
+    private var activeStream: GrblLineStream? = null
+
+    private var orphanAnswers = 0
 
     @Volatile
     private var pendingCommand:
@@ -110,7 +133,8 @@ class GrblController(
             supportsRealtimeCommands = true,
             supportsOverrides = true,
             supportsPositionReporting = true,
-            supportsSettings = true
+            supportsSettings = true,
+            supportsCharacterCounting = true
         )
 
     init {
@@ -141,6 +165,8 @@ class GrblController(
                         pendingCommand?.complete(
                             CommandResult.Disconnected
                         )
+
+                        notifyStream(CommandResult.Disconnected)
                     }
 
                     ConnectionState.Connecting -> {
@@ -165,6 +191,8 @@ class GrblController(
                         pendingCommand?.complete(
                             CommandResult.Disconnected
                         )
+
+                        notifyStream(CommandResult.Disconnected)
                     }
                 }
             }
@@ -174,6 +202,10 @@ class GrblController(
     override suspend fun connect() {
 
         lineBuffer.clear()
+
+        synchronized(streamLock) { orphanAnswers = 0 }
+
+        _overrides.value = OverrideValues.DEFAULT
 
         _machineState.value =
             MachineState.Connecting
@@ -216,6 +248,8 @@ class GrblController(
         pendingCommand?.complete(
             CommandResult.Disconnected
         )
+
+        notifyStream(CommandResult.Disconnected)
 
         pendingCommand = null
 
@@ -366,9 +400,7 @@ class GrblController(
         when (response) {
 
             GrblResponse.Ok -> {
-                pendingCommand?.complete(
-                    CommandResult.Acknowledged
-                )
+                routeAnswer(CommandResult.Acknowledged)
             }
 
             is GrblResponse.Status -> {
@@ -383,7 +415,7 @@ class GrblController(
                  * changed, otherwise the machine would look
                  * disconnected until the next status report.
                  */
-                pendingCommand?.complete(
+                routeAnswer(
                     CommandResult.Rejected(
                         code = response.code
                     )
@@ -392,7 +424,7 @@ class GrblController(
                 _events.emit(
                     ControllerEvent.ErrorReceived(
                         code = response.code,
-                        message = "GRBL error ${response.code}"
+                        message = GrblMessages.describeError(response.code)
                     )
                 )
             }
@@ -405,13 +437,19 @@ class GrblController(
                     )
                 )
 
+                notifyStream(
+                    CommandResult.Alarm(
+                        code = response.code
+                    )
+                )
+
                 _machineState.value =
                     MachineState.Alarm
 
                 _events.emit(
                     ControllerEvent.AlarmReceived(
                         code = response.code,
-                        message = "GRBL alarm ${response.code}"
+                        message = GrblMessages.describeAlarm(response.code)
                     )
                 )
             }
@@ -468,6 +506,16 @@ class GrblController(
             CommandResult.Reset
         )
 
+        /* GRBL flushed its buffers: no answer is pending any more. */
+        synchronized(streamLock) {
+            orphanAnswers = 0
+            activeStream?.discardOutstanding()
+        }
+
+        notifyStream(CommandResult.Reset)
+
+        _overrides.value = OverrideValues.DEFAULT
+
         _events.emit(
             ControllerEvent.ResetDetected(banner)
         )
@@ -506,6 +554,19 @@ class GrblController(
             } else {
                 mapMachineState(
                     status.state
+                )
+            }
+        }
+
+        status.overrides?.let { values ->
+            val feed = values.getOrNull(0)
+            val rapid = values.getOrNull(1)
+            val spindle = values.getOrNull(2)
+            if (feed != null && rapid != null && spindle != null) {
+                _overrides.value = OverrideValues(
+                    feedPercent = feed,
+                    rapidPercent = rapid,
+                    spindlePercent = spindle
                 )
             }
         }
@@ -675,6 +736,147 @@ class GrblController(
                     "G21 G90 X0 Y0 F" +
                     GrblJogCommandBuilder.format(feedRate)
         )
+    }
+
+    override suspend fun applyOverride(
+        command: OverrideCommand
+    ) {
+        transport.write(
+            byteArrayOf(overrideByte(command))
+        )
+    }
+
+    private fun overrideByte(command: OverrideCommand): Byte =
+        when (command) {
+            OverrideCommand.FEED_RESET -> GrblCommands.FEED_OVERRIDE_RESET
+            OverrideCommand.FEED_PLUS_10 -> GrblCommands.FEED_OVERRIDE_PLUS_10
+            OverrideCommand.FEED_MINUS_10 -> GrblCommands.FEED_OVERRIDE_MINUS_10
+            OverrideCommand.FEED_PLUS_1 -> GrblCommands.FEED_OVERRIDE_PLUS_1
+            OverrideCommand.FEED_MINUS_1 -> GrblCommands.FEED_OVERRIDE_MINUS_1
+            OverrideCommand.RAPID_100 -> GrblCommands.RAPID_OVERRIDE_100
+            OverrideCommand.RAPID_50 -> GrblCommands.RAPID_OVERRIDE_50
+            OverrideCommand.RAPID_25 -> GrblCommands.RAPID_OVERRIDE_25
+            OverrideCommand.SPINDLE_RESET -> GrblCommands.SPINDLE_OVERRIDE_RESET
+            OverrideCommand.SPINDLE_PLUS_10 -> GrblCommands.SPINDLE_OVERRIDE_PLUS_10
+            OverrideCommand.SPINDLE_MINUS_10 -> GrblCommands.SPINDLE_OVERRIDE_MINUS_10
+            OverrideCommand.SPINDLE_PLUS_1 -> GrblCommands.SPINDLE_OVERRIDE_PLUS_1
+            OverrideCommand.SPINDLE_MINUS_1 -> GrblCommands.SPINDLE_OVERRIDE_MINUS_1
+        }
+
+    override fun describeError(code: Int?): String =
+        GrblMessages.describeError(code)
+
+    override fun describeAlarm(code: Int?): String =
+        GrblMessages.describeAlarm(code)
+
+    /*
+     * ------------------------------------------------------------
+     * Character counting
+     * ------------------------------------------------------------
+     */
+
+    override suspend fun openLineStream(): LineStream {
+        commandMutex.lock()
+        val stream = GrblLineStream()
+        synchronized(streamLock) { activeStream = stream }
+        return stream
+    }
+
+    /*
+     * ok / error:N answer a line: to the open stream, discarded if it
+     * belongs to a closed stream, otherwise to the pending command.
+     */
+    private fun routeAnswer(result: CommandResult) {
+        synchronized(streamLock) {
+            val stream = activeStream
+            if (stream != null) {
+                stream.deliverAnswer(result)
+                return
+            }
+            if (orphanAnswers > 0) {
+                orphanAnswers--
+                return
+            }
+        }
+        pendingCommand?.complete(result)
+    }
+
+    /* Alarm, reset or disconnection: ends the open stream. */
+    private fun notifyStream(result: CommandResult) {
+        synchronized(streamLock) { activeStream }
+            ?.results
+            ?.trySend(result)
+    }
+
+    private inner class GrblLineStream : LineStream {
+
+        val results = Channel<CommandResult>(Channel.UNLIMITED)
+
+        /* Guarded by streamLock. */
+        private var sent = 0
+        private var answered = 0
+        private var closed = false
+
+        override val bufferSizeBytes: Int = GrblCommands.RX_BUFFER_SIZE
+
+        /*
+         * Called with streamLock held: the lines in flight were
+         * flushed (reset), no answer will come for them.
+         */
+        fun discardOutstanding() {
+            answered = sent
+        }
+
+        /* Called with streamLock held. */
+        fun deliverAnswer(result: CommandResult) {
+            answered++
+            results.trySend(result)
+        }
+
+        override suspend fun send(command: String) {
+            synchronized(streamLock) {
+                check(!closed) { "Line stream closed" }
+                sent++
+            }
+            transport.write("$command\n".encodeToByteArray())
+        }
+
+        override suspend fun nextResult(
+            inactivityTimeoutMillis: Long
+        ): CommandResult {
+            val startedAtMillis = nowMillis()
+            while (true) {
+                val result = withTimeoutOrNull(RESPONSE_POLL_MILLIS.milliseconds) {
+                    results.receive()
+                }
+                if (result != null) {
+                    return result
+                }
+                /*
+                 * The connection collector may not have run yet
+                 * (StateFlow conflation): check the link directly.
+                 */
+                if (transport.connectionState.value != ConnectionState.Connected) {
+                    return CommandResult.Disconnected
+                }
+                val lastActivity = maxOf(startedAtMillis, lastReceiveMillis)
+                if (nowMillis() - lastActivity >= inactivityTimeoutMillis) {
+                    return CommandResult.Timeout
+                }
+            }
+        }
+
+        override fun close() {
+            synchronized(streamLock) {
+                if (closed) return
+                closed = true
+                if (activeStream === this) {
+                    orphanAnswers += (sent - answered).coerceAtLeast(0)
+                    activeStream = null
+                }
+            }
+            commandMutex.unlock()
+        }
     }
 
     /**

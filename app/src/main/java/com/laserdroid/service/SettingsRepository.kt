@@ -30,6 +30,11 @@ data class AppSettings(
     val framingFeedRate: Double = 3_000.0,
     /** Optional Z axis: Z+ / Z- buttons, Z in SET ZERO and status. */
     val zAxisEnabled: Boolean = false,
+    /**
+     * Character-counting streaming (fills the 128-byte GRBL buffer)
+     * instead of send/response. Smoother raster engraving.
+     */
+    val characterCounting: Boolean = false,
     /** Start the service and the screen when the phone boots. */
     val startOnBoot: Boolean = false,
     val soundsEnabled: Boolean = true,
@@ -78,6 +83,7 @@ class SettingsRepository(
         val FRAMING_POWER = doublePreferencesKey("framing_power_percent")
         val FRAMING_FEED = doublePreferencesKey("framing_feed_rate")
         val Z_AXIS = booleanPreferencesKey("z_axis_enabled")
+        val CHARACTER_COUNTING = booleanPreferencesKey("character_counting")
         val START_ON_BOOT = booleanPreferencesKey("start_on_boot")
         val SOUNDS = booleanPreferencesKey("sounds_enabled")
         val LOG_LEVEL = stringPreferencesKey("log_level")
@@ -110,6 +116,7 @@ class SettingsRepository(
             preferences[Keys.FRAMING_POWER] = updated.lowPowerPercent
             preferences[Keys.FRAMING_FEED] = updated.framingFeedRate
             preferences[Keys.Z_AXIS] = updated.zAxisEnabled
+            preferences[Keys.CHARACTER_COUNTING] = updated.characterCounting
             preferences[Keys.START_ON_BOOT] = updated.startOnBoot
             preferences[Keys.SOUNDS] = updated.soundsEnabled
             preferences[Keys.LOG_LEVEL] = updated.logLevel.name
@@ -136,6 +143,8 @@ class SettingsRepository(
                 .takeIf { it > 0.0 } ?: defaults.lowPowerPercent,
             framingFeedRate = preferences[Keys.FRAMING_FEED] ?: defaults.framingFeedRate,
             zAxisEnabled = preferences[Keys.Z_AXIS] ?: defaults.zAxisEnabled,
+            characterCounting = preferences[Keys.CHARACTER_COUNTING]
+                ?: defaults.characterCounting,
             startOnBoot = preferences[Keys.START_ON_BOOT] ?: defaults.startOnBoot,
             soundsEnabled = preferences[Keys.SOUNDS] ?: defaults.soundsEnabled,
             logLevel = preferences[Keys.LOG_LEVEL]
