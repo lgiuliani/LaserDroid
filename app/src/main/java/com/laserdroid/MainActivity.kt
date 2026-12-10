@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -27,6 +28,7 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
@@ -1577,22 +1579,27 @@ class MainActivity : Activity() {
         )
         if (enabled) {
             // Lets the user choose LaserDroid as the default home app.
-            runCatching {
-                startActivity(
-                    Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            }
+            startSettingsScreen(
+                Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         }
     }
 
     private fun requestOverlayPermission() {
-        runCatching {
-            startActivity(
-                Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    "package:$packageName".toUri()
-                )
+        startSettingsScreen(
+            Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                "package:$packageName".toUri()
             )
+        )
+    }
+
+    /* Some ROMs do not provide every system settings screen. */
+    private fun startSettingsScreen(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (exception: ActivityNotFoundException) {
+            Toast.makeText(this, "Settings screen not available on this phone", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -2141,7 +2148,11 @@ class MainActivity : Activity() {
         activityScope.cancel()
         screenHandler.removeCallbacks(dimRunnable)
 
-        runCatching { unregisterReceiver(usbPermissionReceiver) }
+        try {
+            unregisterReceiver(usbPermissionReceiver)
+        } catch (exception: IllegalArgumentException) {
+            // Receiver not registered (activity closed early).
+        }
 
         if (serviceBound) {
             unbindService(machineServiceConnection)
