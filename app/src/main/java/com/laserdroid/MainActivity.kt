@@ -11,6 +11,7 @@ import android.content.ComponentName
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
@@ -19,6 +20,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -26,6 +28,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.CompoundButton
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -1393,8 +1396,36 @@ class MainActivity : Activity() {
     /* MACHINE > STATS: laser hours and maintenance counters. */
     private fun showStatisticsDialog() {
         val service = machineService ?: return
-        AlertDialog.Builder(this)
-            .setTitle("Statistics")
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+
+        // Title bar with a close (X) button on the right.
+        val closeButton = ImageView(this).apply {
+            setImageResource(R.drawable.ic_close)
+            imageTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.ld_text))
+            contentDescription = "Close"
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            isClickable = true
+            isFocusable = true
+        }
+        val titleBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(24), dp(8), dp(8), 0)
+            addView(
+                TextView(context).apply {
+                    text = "Statistics"
+                    textSize = 20f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(ContextCompat.getColor(context, R.color.ld_text))
+                },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            addView(closeButton, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setCustomTitle(titleBar)
             .setMessage(formatStatistics(service.settings.value.statistics))
             .setPositiveButton("LENS CLEANED") { _, _ ->
                 confirmMaintenance("Lens cleaned?") { service.recordMaintenance(lens = true) }
@@ -1404,8 +1435,9 @@ class MainActivity : Activity() {
                     service.recordMaintenance(lens = false)
                 }
             }
-            .setNegativeButton("CLOSE", null)
-            .show()
+            .create()
+        closeButton.setOnClickListener { dialog.dismiss() }
+        dialog.show()
     }
 
     private fun confirmMaintenance(question: String, action: () -> Unit) {
