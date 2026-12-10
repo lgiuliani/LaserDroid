@@ -27,7 +27,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:drawableTop="@drawable/ic_search"
-                android:text="DETECT" />
+                android:text="@string/console_detect" />
             <TextView
                 android:id="@+id/buttonStatus"
                 style="@style/LdButton"
@@ -35,7 +35,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:drawableTop="@drawable/ic_refresh"
-                android:text="STATUS" />
+                android:text="@string/console_status" />
 
         </LinearLayout>
 
@@ -51,7 +51,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:drawableTop="@drawable/ic_tune"
-                android:text="$$" />
+                android:text="@string/console_settings_dump" />
             <TextView
                 android:id="@+id/buttonBuildInfo"
                 style="@style/LdButton"
@@ -59,7 +59,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:drawableTop="@drawable/ic_info"
-                android:text="$I" />
+                android:text="@string/console_build_info" />
 
         </LinearLayout>
 
@@ -75,7 +75,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:drawableTop="@drawable/ic_lock_open"
-                android:text="UNLOCK" />
+                android:text="@string/action_unlock" />
             <TextView
                 android:id="@+id/buttonReset"
                 style="@style/LdButton"
@@ -83,7 +83,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:drawableTop="@drawable/ic_replay"
-                android:text="RESET" />
+                android:text="@string/action_reset" />
             <TextView
                 android:id="@+id/buttonClearLog"
                 style="@style/LdButton"
@@ -91,7 +91,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:drawableTop="@drawable/ic_delete"
-                android:text="CLEAR" />
+                android:text="@string/console_clear" />
 
         </LinearLayout>
 

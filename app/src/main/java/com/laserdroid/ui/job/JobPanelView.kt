@@ -16,6 +16,7 @@ import com.laserdroid.controllers.api.OverrideValues
 import com.laserdroid.core.gcode.GCodeAnalysis
 import com.laserdroid.core.jobs.JobSnapshot
 import com.laserdroid.core.jobs.JobState
+import com.laserdroid.ui.common.ChoiceChipsView
 import java.util.Locale
 
 /**
@@ -45,17 +46,19 @@ class JobPanelView @JvmOverloads constructor(
     private val infoText: TextView
     private val statusText: TextView
     private val progressBar: ProgressBar
-    private val laserOffCheck: CompoundButton
+    /* Run mode: 0 = TEST (laser off, dry run), 1 = ENGRAVE (laser on). */
+    private val modeChips: ChoiceChipsView
     private val openButton: View
     private val startButton: TextView
     private val frameButton: View
     private val centerButton: View
     private val airSwitch: CompoundButton
-    private val pauseButton: View
-    private val resumeButton: View
+    /* PAUSE and RESUME share one toggle button. */
+    private val pauseButton: TextView
+    private var pauseShowsResume = false
     private val stopButton: View
-    private val feedResetButton: TextView
-    private val powerResetButton: TextView
+    private val feedResetButton: TextView?
+    private val powerResetButton: TextView?
     private val overrideButtons: List<View>
 
     private var displayedAnalysis: GCodeAnalysis? = null
@@ -65,6 +68,11 @@ class JobPanelView @JvmOverloads constructor(
     private var machineTravelY: Double? = null
     private var framingActive = false
 
+    private companion object {
+        const val MODE_TEST = 0.0
+        const val MODE_ENGRAVE = 1.0
+    }
+
     init {
         LayoutInflater.from(context).inflate(R.layout.view_job_panel, this, true)
 
@@ -72,14 +80,13 @@ class JobPanelView @JvmOverloads constructor(
         infoText = findViewById(R.id.textJobInfo)
         statusText = findViewById(R.id.textJobStatus)
         progressBar = findViewById(R.id.progressJob)
-        laserOffCheck = findViewById(R.id.checkJobLaserOff)
+        modeChips = findViewById(R.id.chipsJobMode)
         openButton = findViewById(R.id.buttonJobOpen)
         startButton = findViewById(R.id.buttonJobStart)
         frameButton = findViewById(R.id.buttonJobFrame)
         centerButton = findViewById(R.id.buttonJobCenter)
         airSwitch = findViewById(R.id.switchJobAir)
         pauseButton = findViewById(R.id.buttonJobPause)
-        resumeButton = findViewById(R.id.buttonJobResume)
         stopButton = findViewById(R.id.buttonJobStop)
         feedResetButton = findViewById(R.id.buttonFeedReset)
         powerResetButton = findViewById(R.id.buttonPowerReset)
@@ -92,29 +99,38 @@ class JobPanelView @JvmOverloads constructor(
             R.id.buttonPowerReset to OverrideCommand.SPINDLE_RESET,
             R.id.buttonPowerPlus to OverrideCommand.SPINDLE_PLUS_10
         )
-        overrideButtons = overrideActions.map { (id, command) ->
-            findViewById<View>(id).also { button ->
+        /* Optional views: a layout variant without overrides must not crash. */
+        overrideButtons = overrideActions.mapNotNull { (id, command) ->
+            findViewById<View?>(id)?.also { button ->
                 button.setOnClickListener { onOverrideRequested?.invoke(command) }
             }
         }
+
+        modeChips.setChoices(listOf(MODE_TEST, MODE_ENGRAVE), MODE_TEST) { value ->
+            if (value == MODE_TEST) "TEST" else "ENGRAVE"
+        }
+        modeChips.onValueSelected = { updateButtons() }
 
         openButton.setOnClickListener { onOpenRequested?.invoke() }
         frameButton.setOnClickListener { onFrameRequested?.invoke() }
         centerButton.setOnClickListener { onCenterRequested?.invoke() }
         startButton.setOnClickListener {
-            onStartRequested?.invoke(laserOffCheck.isChecked)
+            onStartRequested?.invoke(isLaserOffChecked)
         }
-        pauseButton.setOnClickListener { onPauseRequested?.invoke() }
-        resumeButton.setOnClickListener { onResumeRequested?.invoke() }
+        pauseButton.setOnClickListener {
+            if (pauseShowsResume) onResumeRequested?.invoke() else onPauseRequested?.invoke()
+        }
         stopButton.setOnClickListener { onStopRequested?.invoke() }
 
         updateButtons()
     }
 
+    /** TEST mode selected: the job runs with the laser off (dry run). */
     var isLaserOffChecked: Boolean
-        get() = laserOffCheck.isChecked
+        get() = modeChips.selectedValue == MODE_TEST
         set(value) {
-            laserOffCheck.isChecked = value
+            modeChips.selectValue(if (value) MODE_TEST else MODE_ENGRAVE)
+            updateButtons()
         }
 
     /** Air assist (M8/M9) during the next job. */
@@ -159,8 +175,8 @@ class JobPanelView @JvmOverloads constructor(
 
     /** Overrides reported by the controller (Ov: field). */
     fun updateOverrides(values: OverrideValues) {
-        feedResetButton.text = "SPEED\n${values.feedPercent}%"
-        powerResetButton.text = "POWER\n${values.spindlePercent}%"
+        feedResetButton?.text = "SPEED\n${values.feedPercent}%"
+        powerResetButton?.text = "POWER\n${values.spindlePercent}%"
     }
 
     fun updateMachineState(state: MachineState) {
@@ -186,17 +202,31 @@ class JobPanelView @JvmOverloads constructor(
                 state.canStart &&
                 jobSnapshot.analysis != null &&
                 idle
-        startButton.text = if (jobSnapshot.isRecoverable) "RECOVER" else "START"
+        startButton.text = when {
+            jobSnapshot.isRecoverable -> "RECOVER"
+            isLaserOffChecked -> "START TEST"
+            else -> "START"
+        }
         frameButton.isEnabled = connected &&
                 idle &&
                 !state.isActive &&
                 jobSnapshot.analysis != null
         centerButton.isEnabled = frameButton.isEnabled
         airSwitch.isEnabled = !state.isActive
-        pauseButton.isEnabled = connected && state.canPause
-        resumeButton.isEnabled = connected && state.canResume
+        val showResume = state.canResume
+        if (showResume != pauseShowsResume) {
+            pauseShowsResume = showResume
+            pauseButton.text = if (showResume) "RESUME" else "PAUSE"
+            pauseButton.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                0,
+                if (showResume) R.drawable.ic_play else R.drawable.ic_pause,
+                0,
+                0
+            )
+        }
+        pauseButton.isEnabled = connected && (state.canPause || state.canResume)
         stopButton.isEnabled = connected && (state.isActive || framingActive)
-        laserOffCheck.isEnabled = !state.isActive
+        modeChips.isEnabled = !state.isActive
         overrideButtons.forEach { it.isEnabled = connected }
     }
 

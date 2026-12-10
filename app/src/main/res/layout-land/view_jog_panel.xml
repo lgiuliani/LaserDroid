@@ -37,7 +37,7 @@
             android:layout_height="0dp"
             android:layout_weight="1"
             android:drawableTop="@drawable/ic_arrow_up"
-            android:text="Z+" />
+            android:text="@string/jog_z_up" />
 
         <TextView
             android:id="@+id/buttonJogZDown"
@@ -46,7 +46,7 @@
             android:layout_height="0dp"
             android:layout_weight="1"
             android:drawableTop="@drawable/ic_arrow_down"
-            android:text="Z-" />
+            android:text="@string/jog_z_down" />
 
     </LinearLayout>
 
@@ -61,7 +61,7 @@
             style="@style/LdLabel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="STEP (mm)" />
+            android:text="@string/jog_step_mm" />
 
         <com.laserdroid.ui.common.ChoiceChipsView
             android:id="@+id/chipsJogStep"
@@ -72,7 +72,7 @@
             style="@style/LdLabel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="SPEED (mm/min)" />
+            android:text="@string/jog_speed_mm_min" />
 
         <com.laserdroid.ui.common.ChoiceChipsView
             android:id="@+id/chipsJogSpeed"
@@ -98,7 +98,7 @@
                 android:drawableStart="@drawable/ic_my_location"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
-                android:text="SET ZERO" />
+                android:text="@string/jog_set_zero" />
 
             <TextView
                 android:id="@+id/buttonLaserPointer"
@@ -109,7 +109,7 @@
                 android:drawableStart="@drawable/ic_flash"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
-                android:text="LASER 2%" />
+                android:text="@string/jog_laser_2" />
 
         </LinearLayout>
 
@@ -121,7 +121,7 @@
             android:drawableStart="@drawable/ic_close"
             android:paddingStart="24dp"
             android:paddingEnd="48dp"
-            android:text="STOP JOG" />
+            android:text="@string/jog_stop_jog" />
 
     </LinearLayout>
 

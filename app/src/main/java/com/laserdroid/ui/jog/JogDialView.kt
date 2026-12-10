@@ -27,7 +27,9 @@ import kotlin.math.sin
  * - Short tap on a sector: one step ([onDirectionClick]).
  * - Long press on a sector: continuous jog until release
  *   ([onContinuousStart] / [onContinuousStop]).
- * - Tap on the center: [onCenterClick].
+ * - Press and hold the center (0.6 s): [onCenterClick] (X0 Y0).
+ *   A short tap only calls [onCenterTapTooShort] (hint), so that
+ *   an accidental touch never moves the head.
  */
 class JogDialView @JvmOverloads constructor(
     context: Context,
@@ -40,6 +42,7 @@ class JogDialView @JvmOverloads constructor(
         private const val NONE = -1
         private const val INNER_RATIO = 0.36f
         private const val GAP_DEGREES = 2.5f
+        private const val CENTER_HOLD_MILLIS = 600L
 
         /*
          * Sector index -> direction, counter-clockwise from +X.
@@ -62,6 +65,9 @@ class JogDialView @JvmOverloads constructor(
     var onContinuousStart: ((JogDirection) -> Unit)? = null
     var onContinuousStop: (() -> Unit)? = null
     var onCenterClick: (() -> Unit)? = null
+    var onCenterTapTooShort: (() -> Unit)? = null
+
+    private var centerFired = false
 
     private var pressed = NONE
     private var continuousActive = false
@@ -102,6 +108,15 @@ class JogDialView @JvmOverloads constructor(
 
     private val homeIcon: Drawable? =
         ContextCompat.getDrawable(context, R.drawable.ic_home)?.mutate()
+
+    private val fireCenter = Runnable {
+        if (pressed == CENTER && isEnabled) {
+            centerFired = true
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            onCenterClick?.invoke()
+            invalidate()
+        }
+    }
 
     private val startContinuous = Runnable {
         val sector = pressed
@@ -294,8 +309,11 @@ class JogDialView @JvmOverloads constructor(
                 parent?.requestDisallowInterceptTouchEvent(true)
                 pressed = zone
                 continuousActive = false
+                centerFired = false
                 performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                if (zone != CENTER) {
+                if (zone == CENTER) {
+                    postDelayed(fireCenter, CENTER_HOLD_MILLIS)
+                } else {
                     postDelayed(
                         startContinuous,
                         ViewConfiguration.getLongPressTimeout().toLong()
@@ -321,6 +339,7 @@ class JogDialView @JvmOverloads constructor(
 
     private fun release(cancelled: Boolean) {
         removeCallbacks(startContinuous)
+        removeCallbacks(fireCenter)
         val zone = pressed
         pressed = NONE
         invalidate()
@@ -333,7 +352,7 @@ class JogDialView @JvmOverloads constructor(
         if (cancelled) return
 
         when (zone) {
-            CENTER -> onCenterClick?.invoke()
+            CENTER -> if (!centerFired) onCenterTapTooShort?.invoke()
             in 0..7 -> onDirectionClick?.invoke(DIRECTIONS[zone])
         }
     }

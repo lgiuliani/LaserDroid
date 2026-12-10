@@ -1,3 +1,77 @@
 <resources>
     <string name="app_name">LaserDroid</string>
+
+    <string name="job_no_program">No program loaded</string>
+    <string name="job_empty">EMPTY</string>
+    <string name="override_minus">-10</string>
+    <string name="override_plus">+10</string>
+    <string name="override_speed_default" formatted="false">SPEED\n100%</string>
+    <string name="override_power_default" formatted="false">POWER\n100%</string>
+    <string name="job_air">Air (M8)</string>
+    <string name="job_open">OPEN</string>
+    <string name="job_frame">FRAME</string>
+    <string name="job_center">CENTER</string>
+    <string name="job_start">START TEST</string>
+    <string name="job_pause">PAUSE</string>
+    <string name="job_resume">RESUME</string>
+    <string name="job_stop">STOP</string>
+    <string name="action_unlock">UNLOCK</string>
+    <string name="action_home">HOME</string>
+    <string name="action_reset">RESET</string>
+    <string name="tab_jog">JOG</string>
+    <string name="tab_job">JOB</string>
+    <string name="tab_remote">REMOTE</string>
+    <string name="tab_machine">MACHINE</string>
+    <string name="tab_settings">SETTINGS</string>
+    <string name="remote_section_server">GRBL SERVER (LaserGRBL, LightBurn)</string>
+    <string name="remote_section_camera">LIVE CAMERA (BROWSER)</string>
+    <string name="activity_main_offline">OFFLINE</string>
+    <string name="activity_main_x_y">X  ---.---  Y  ---.---</string>
+    <string name="activity_main_pc">PC</string>
+    <string name="console_detect">DETECT</string>
+    <string name="console_status">STATUS</string>
+    <string name="console_settings_dump">$$</string>
+    <string name="console_build_info">$I</string>
+    <string name="console_clear">CLEAR</string>
+    <string name="jog_z_up">Z+</string>
+    <string name="jog_z_down">Z-</string>
+    <string name="jog_step_mm">STEP (mm)</string>
+    <string name="jog_speed_mm_min">SPEED (mm/min)</string>
+    <string name="jog_set_zero">SET ZERO</string>
+    <string name="jog_laser_2" formatted="false">LASER 2%</string>
+    <string name="jog_stop_jog">STOP JOG</string>
+    <string name="server_grbl_server_telnet_2323">GRBL server (Telnet 2323)</string>
+    <string name="server_mode">MODE</string>
+    <string name="server_also_websocket_8181_laserwebesp8266">Also WebSocket 8181 (LaserWebESP8266)</string>
+    <string name="server_relay_jog_unlock_from_the_pc">Relay Jog / Unlock from the PC</string>
+    <string name="server_bridge_feed_hold_if_the_pc_is_lost">Bridge: feed hold if the PC is lost</string>
+    <string name="server_disconnect_pc">DISCONNECT PC</string>
+    <string name="server_any_grbl_sender_with_a_telnet_raw_tcp_or">Any GRBL sender with a Telnet (raw TCP) or WebSocket connection can use this server: LaserGRBL, LightBurn (TCP), etc.</string>
+    <string name="server_live_camera_http_8080">Live camera (http 8080)</string>
+    <string name="server_camera">CAMERA</string>
+    <string name="server_resolution">RESOLUTION</string>
+    <string name="server_frames_per_second">FRAMES PER SECOND</string>
+    <string name="server_rotation_in_the_browser">ROTATION IN THE BROWSER</string>
+    <string name="server_exposure_ev_lower_less_laser_glare">EXPOSURE (EV, lower = less laser glare)</string>
+    <string name="server_new_access_key">NEW ACCESS KEY</string>
+    <string name="server_never_point_the_camera_at_the_laser_beam">Never point the camera at the laser beam or its direct reflection: it can damage the sensor. A laser safety filter (orange acrylic) in front of the lens also protects it and reduces glare. The camera only runs while a browser watches.</string>
+    <string name="settings_low_laser_power_frame_and_laser_button_o" formatted="false">LOW LASER POWER: FRAME and LASER button (% of $30)</string>
+    <string name="settings_framing_center_speed_mm_min">FRAMING / CENTER SPEED (mm/min)</string>
+    <string name="settings_z_axis_z_z_in_jog_z_in_set_zero">Z axis (Z+ / Z- in JOG, Z in SET ZERO)</string>
+    <string name="settings_fast_streaming_character_counting">Fast streaming (character counting)</string>
+    <string name="settings_fills_the_grbl_buffer_smoother_raster_en">Fills the GRBL buffer: smoother raster engraving. Off: one line at a time (send/response). Applies to the next job.</string>
+    <string name="settings_check_machine_limits_130_131">Check machine limits ($130/$131)</string>
+    <string name="settings_start_frame_and_center_are_refused_when">START, FRAME and CENTER are refused when the program, placed at the work origin, leaves the machine travel.</string>
+    <string name="settings_phone">PHONE</string>
+    <string name="settings_start_laserdroid_when_the_phone_starts">Start LaserDroid when the phone starts</string>
+    <string name="settings_use_laserdroid_as_home_screen_kiosk">Use LaserDroid as home screen (kiosk)</string>
+    <string name="settings_shut_down_phone_after_cnc_disconnected_m">SHUT DOWN PHONE AFTER CNC DISCONNECTED (min)</string>
+    <string name="settings_needs_root_su_countdown_restarts_when_th">Needs root (su). Countdown restarts when the CNC connects; warning 1 min before.</string>
+    <string name="settings_log_level">LOG LEVEL</string>
+    <string name="settings_notification_sounds">Notification sounds</string>
+    <string name="settings_test">TEST</string>
+    <string name="settings_statistics">STATISTICS</string>
+    <string name="settings_lens_cleaned">LENS CLEANED</string>
+    <string name="settings_belts_checked">BELTS CHECKED</string>
+    <string name="settings_quit_laserdroid">QUIT LASERDROID</string>
 </resources>
