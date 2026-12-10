@@ -93,6 +93,28 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="10dp"
+            android:text="SHUT DOWN PHONE AFTER CNC DISCONNECTED (min)" />
+
+        <com.laserdroid.ui.common.ChoiceChipsView
+            android:id="@+id/chipsAutoShutdown"
+            android:layout_width="match_parent"
+            android:layout_height="46dp" />
+
+        <TextView
+            android:id="@+id/textAutoShutdownHelp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="6dp"
+            android:paddingBottom="4dp"
+            android:text="Needs root (su). Countdown restarts when the CNC connects; warning 1 min before."
+            android:textColor="@color/ld_text_secondary"
+            android:textSize="11sp" />
+
+        <TextView
+            style="@style/LdLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="10dp"
             android:text="LOG LEVEL" />
 
         <com.laserdroid.ui.common.ChoiceChipsView
@@ -155,6 +177,18 @@
                 android:text="LIBRARY" />
 
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/buttonQuit"
+            style="@style/LdButton.Danger"
+            android:layout_width="match_parent"
+            android:layout_height="60dp"
+            android:layout_marginTop="6dp"
+            android:drawableStart="@drawable/ic_power"
+            android:drawablePadding="8dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:text="QUIT LASERDROID" />
 
         <TextView
             android:id="@+id/textAbout"
