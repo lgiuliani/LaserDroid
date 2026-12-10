@@ -1659,7 +1659,8 @@ class MachineService : Service() {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .build()
-        runCatching {
+        // Notifications refused by the user: nothing else to do.
+        ignoreFailure {
             getSystemService(NotificationManager::class.java)
                 .notify(JOB_NOTIFICATION_ID, notification)
         }
