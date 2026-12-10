@@ -11,6 +11,7 @@ import android.content.ComponentName
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
@@ -19,6 +20,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -26,6 +28,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.CompoundButton
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -72,9 +75,10 @@ import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
- * Main screen: status bar (connection, state, position), three pages
- * (JOG, JOB, CONSOLE) and a navigation bar (bottom in portrait,
- * rail in landscape).
+ * Main screen: status bar (connection, state, position, job, overrides),
+ * machine banner (ALARM / HOLD actions), five pages (JOG, JOB, REMOTE,
+ * MACHINE, SETTINGS) and a navigation bar (bottom in portrait, rail in
+ * landscape).
  *
  * The Activity only displays and forwards commands: the machine
  * backend lives in [MachineService] and survives rotations.
@@ -103,8 +107,8 @@ class MainActivity : Activity() {
 
         private const val PAGE_JOG = 0
         private const val PAGE_JOB = 1
-        private const val PAGE_SERVER = 2
-        private const val PAGE_CONSOLE = 3
+        private const val PAGE_REMOTE = 2
+        private const val PAGE_MACHINE = 3
         private const val PAGE_SETTINGS = 4
 
         /* Screen kept on during a job, dimmed after this inactivity. */
@@ -115,6 +119,11 @@ class MainActivity : Activity() {
         private val FRAMING_FEED_VALUES = listOf(1_000.0, 2_000.0, 3_000.0, 6_000.0)
         private val LOG_LEVEL_VALUES = listOf(1.0, 2.0, 3.0, 4.0, 5.0)
         private val AUTO_SHUTDOWN_VALUES = listOf(0.0, 5.0, 15.0, 30.0, 60.0)
+
+        private val ALARM_PATTERN = Regex("ALARM:(\\d+)")
+
+        /* Library files received from a PC (LaserGRBL now, web upload later). */
+        private val RECEIVED_PREFIXES = listOf("lasergrbl_", "upload_")
 
         /*
          * Sculpfun S10: CH340, VID 0x1A86 (6790) / PID 0x7523 (29987).
@@ -130,6 +139,13 @@ class MainActivity : Activity() {
     private lateinit var machineStateText: TextView
     private lateinit var positionText: TextView
     private lateinit var jobBadgeText: TextView
+    private lateinit var overrideBadgeText: TextView
+    private lateinit var machineBanner: View
+    private lateinit var bannerText: TextView
+    private lateinit var bannerUnlockButton: View
+    private lateinit var bannerHomeButton: View
+    private lateinit var bannerResumeButton: View
+    private lateinit var webAddressText: TextView
     private lateinit var jogPanel: JogPanelView
     private lateinit var jobPanelView: JobPanelView
     private lateinit var consolePanel: View
@@ -139,7 +155,6 @@ class MainActivity : Activity() {
     private lateinit var zAxisSwitch: CompoundButton
     private lateinit var characterCountingSwitch: CompoundButton
     private lateinit var checkLimitsSwitch: CompoundButton
-    private lateinit var statisticsText: TextView
     private lateinit var startOnBootSwitch: CompoundButton
     private lateinit var homeAppSwitch: CompoundButton
     private lateinit var bootHelpText: TextView
@@ -326,6 +341,13 @@ class MainActivity : Activity() {
         machineStateText = findViewById(R.id.textMachineState)
         positionText = findViewById(R.id.textPosition)
         jobBadgeText = findViewById(R.id.textJobBadge)
+        overrideBadgeText = findViewById(R.id.textOverrideBadge)
+        machineBanner = findViewById(R.id.machineBanner)
+        bannerText = findViewById(R.id.textBanner)
+        bannerUnlockButton = findViewById(R.id.buttonBannerUnlock)
+        bannerHomeButton = findViewById(R.id.buttonBannerHome)
+        bannerResumeButton = findViewById(R.id.buttonBannerResume)
+        webAddressText = findViewById(R.id.textWebAddress)
         jogPanel = findViewById(R.id.jogPanel)
         jobPanelView = findViewById(R.id.jobPanelView)
         consolePanel = findViewById(R.id.consolePanel)
@@ -335,7 +357,6 @@ class MainActivity : Activity() {
         zAxisSwitch = findViewById(R.id.switchZAxis)
         characterCountingSwitch = findViewById(R.id.switchCharacterCounting)
         checkLimitsSwitch = findViewById(R.id.switchCheckLimits)
-        statisticsText = findViewById(R.id.textStatistics)
         startOnBootSwitch = findViewById(R.id.switchStartOnBoot)
         homeAppSwitch = findViewById(R.id.switchHomeApp)
         bootHelpText = findViewById(R.id.textBootHelp)
@@ -382,13 +403,90 @@ class MainActivity : Activity() {
             }
         }
 
-        /* Tap on ALARM: unlock ($X). */
+        /* Tap on the state: ALARM -> unlock ($X), HOLD of a paused job -> resume. */
         machineStateText.setOnClickListener {
-            if (lastMachineSnapshot.machineState == MachineState.Alarm) {
-                unlockMachine()
+            when {
+                lastMachineSnapshot.machineState == MachineState.Alarm -> unlockMachine()
+                lastMachineSnapshot.machineState == MachineState.Hold && canResumeJob() ->
+                    runJobCommand("Resume") { it.jobManager.resume() }
             }
         }
 
+        bannerUnlockButton.setOnClickListener { unlockMachine() }
+        bannerHomeButton.setOnClickListener { runHoming() }
+        bannerResumeButton.setOnClickListener {
+            runJobCommand("Resume") { it.jobManager.resume() }
+        }
+        findViewById<View>(R.id.buttonBannerReset).setOnClickListener { confirmSoftReset() }
+    }
+
+    /*
+     * ----------------------------------------------------
+     * MACHINE BANNER (ALARM / HOLD), VISIBLE ON EVERY PAGE
+     * ----------------------------------------------------
+     */
+
+    /* Last ALARM:N code seen in the log, cleared when the alarm ends. */
+    private var lastAlarmCode: Int? = null
+    private var bannerWasAlarm = false
+
+    private fun canResumeJob(): Boolean =
+        machineService?.jobSnapshot?.value?.state?.canResume == true
+
+    /* $22=1: homing cycle enabled, HOME ($H) is offered. */
+    private fun homingEnabled(): Boolean =
+        machineService?.manager?.settings?.value?.get(22)?.trim() == "1"
+
+    private fun noteAlarmFromLog(line: String) {
+        val code = ALARM_PATTERN.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: return
+        lastAlarmCode = code
+        renderBanner()
+    }
+
+    private fun renderBanner() {
+        val state = lastMachineSnapshot.machineState
+        val alarm = state == MachineState.Alarm
+        if (bannerWasAlarm && !alarm) {
+            lastAlarmCode = null
+        }
+        bannerWasAlarm = alarm
+
+        when {
+            alarm -> {
+                machineBanner.visibility = View.VISIBLE
+                machineBanner.setBackgroundColor(ContextCompat.getColor(this, R.color.ld_state_alarm))
+                bannerText.text = lastAlarmCode?.let { GrblMessages.describeAlarm(it) }
+                    ?: "ALARM: machine locked. UNLOCK, or HOME if the position is lost."
+                bannerUnlockButton.visibility = View.VISIBLE
+                bannerHomeButton.visibility = if (homingEnabled()) View.VISIBLE else View.GONE
+                bannerResumeButton.visibility = View.GONE
+            }
+            state == MachineState.Hold -> {
+                val resumable = canResumeJob()
+                machineBanner.visibility = View.VISIBLE
+                machineBanner.setBackgroundColor(ContextCompat.getColor(this, R.color.ld_state_hold))
+                bannerText.text =
+                    if (resumable) "HOLD: job paused." else "HOLD: feed hold or door open."
+                bannerUnlockButton.visibility = View.GONE
+                bannerHomeButton.visibility = View.GONE
+                bannerResumeButton.visibility = if (resumable) View.VISIBLE else View.GONE
+            }
+            else -> machineBanner.visibility = View.GONE
+        }
+    }
+
+    private fun runHoming() {
+        val manager = requireMachineManager() ?: return
+        activityScope.launch {
+            runCatching {
+                appendLog("TX: \$H")
+                val result = manager.sendCommand("\$H")
+                appendLog(
+                    if (result == CommandResult.Acknowledged) "Homing done."
+                    else "Homing result: ${describeResult(result)}"
+                )
+            }.onFailure { appendLog("Homing error: ${describe(it)}") }
+        }
     }
 
     private fun configureTabs() {
@@ -401,15 +499,15 @@ class MainActivity : Activity() {
         currentPage = page
         jogPanel.visibility = if (page == PAGE_JOG) View.VISIBLE else View.GONE
         jobPanelView.visibility = if (page == PAGE_JOB) View.VISIBLE else View.GONE
-        consolePanel.visibility = if (page == PAGE_CONSOLE) View.VISIBLE else View.GONE
+        consolePanel.visibility = if (page == PAGE_MACHINE) View.VISIBLE else View.GONE
         settingsPanel.visibility = if (page == PAGE_SETTINGS) View.VISIBLE else View.GONE
-        serverPanel.visibility = if (page == PAGE_SERVER) View.VISIBLE else View.GONE
+        serverPanel.visibility = if (page == PAGE_REMOTE) View.VISIBLE else View.GONE
         if (page != PAGE_JOG) {
             jogPanel.releaseLaser()
         }
         tabs.forEachIndexed { index, tab -> tab.isSelected = index == page }
 
-        if (page != PAGE_CONSOLE) {
+        if (page != PAGE_MACHINE) {
             hideKeyboard()
         } else {
             scrollLogToBottom()
@@ -425,6 +523,7 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.buttonUnlock).setOnClickListener { unlockMachine() }
         findViewById<View>(R.id.buttonReset).setOnClickListener { confirmSoftReset() }
         findViewById<View>(R.id.buttonClearLog).setOnClickListener { clearLog() }
+        findViewById<View>(R.id.buttonStatistics).setOnClickListener { showStatisticsDialog() }
         findViewById<View>(R.id.buttonSendCommand).setOnClickListener { sendConsoleCommand() }
 
         commandInput.setOnEditorActionListener { _, actionId, _ ->
@@ -499,6 +598,7 @@ class MainActivity : Activity() {
 
         jogPanel.updateMachineState(state)
         jobPanelView.updateMachineState(state)
+        renderBanner()
 
         if (offline) {
             jobPanelView.updateHeadPosition(null)
@@ -587,6 +687,10 @@ class MainActivity : Activity() {
             activityScope.launch {
                 manager.overrides.collect { values ->
                     jobPanelView.updateOverrides(values)
+                    val modified = values.feedPercent != 100 || values.spindlePercent != 100
+                    overrideBadgeText.visibility = if (modified) View.VISIBLE else View.GONE
+                    overrideBadgeText.text =
+                        "F${values.feedPercent}% P${values.spindlePercent}%"
                 }
             }
 
@@ -916,6 +1020,9 @@ class MainActivity : Activity() {
         jogPanel.onHomeRequested = { speed -> executeJogHome(speed) }
         jogPanel.onCancelRequested = { cancelJog() }
         jogPanel.onSetZeroRequested = { confirmSetZero() }
+        jogPanel.onCenterHint = {
+            Toast.makeText(this, "Hold the center to go to X0 Y0", Toast.LENGTH_SHORT).show()
+        }
         jogPanel.onLaserPointer = { on -> machineService?.laserPointer(on) }
     }
 
@@ -1137,10 +1244,14 @@ class MainActivity : Activity() {
 
         if (job.state.isActive) {
             jobBadgeText.visibility = View.VISIBLE
-            jobBadgeText.text = String.format(Locale.US, "%.0f%%", job.percent)
+            val remaining = job.remainingMillis(System.currentTimeMillis())
+            jobBadgeText.text =
+                if (remaining == null) String.format(Locale.US, "%.0f%%", job.percent)
+                else String.format(Locale.US, "%.0f%% %s", job.percent, formatDuration(remaining))
         } else {
             jobBadgeText.visibility = View.GONE
         }
+        renderBanner()
     }
 
     private fun openGCodeFile() {
@@ -1282,6 +1393,53 @@ class MainActivity : Activity() {
             .show()
     }
 
+    /* MACHINE > STATS: laser hours and maintenance counters. */
+    private fun showStatisticsDialog() {
+        val service = machineService ?: return
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+
+        // Title bar with a close (X) button on the right.
+        val closeButton = ImageView(this).apply {
+            setImageResource(R.drawable.ic_close)
+            imageTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.ld_text))
+            contentDescription = "Close"
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            isClickable = true
+            isFocusable = true
+        }
+        val titleBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(24), dp(8), dp(8), 0)
+            addView(
+                TextView(context).apply {
+                    text = "Statistics"
+                    textSize = 20f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(ContextCompat.getColor(context, R.color.ld_text))
+                },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            addView(closeButton, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setCustomTitle(titleBar)
+            .setMessage(formatStatistics(service.settings.value.statistics))
+            .setPositiveButton("LENS CLEANED") { _, _ ->
+                confirmMaintenance("Lens cleaned?") { service.recordMaintenance(lens = true) }
+            }
+            .setNeutralButton("BELTS CHECKED") { _, _ ->
+                confirmMaintenance("Belts and wheels checked?") {
+                    service.recordMaintenance(lens = false)
+                }
+            }
+            .create()
+        closeButton.setOnClickListener { dialog.dismiss() }
+        dialog.show()
+    }
+
     private fun confirmMaintenance(question: String, action: () -> Unit) {
         AlertDialog.Builder(this)
             .setTitle("Maintenance")
@@ -1411,6 +1569,10 @@ class MainActivity : Activity() {
      * ----------------------------------------------------
      */
 
+    /*
+     * OPEN: choose a source first. New sources (web upload, generated
+     * programs) only add a line here.
+     */
     private fun showOpenDialog() {
         val service = machineService
         if (service == null) {
@@ -1418,22 +1580,51 @@ class MainActivity : Activity() {
             return
         }
         val files = service.libraryFiles()
-        val labels = arrayOf("Import from phone…") + files.map { describeFile(it) }
+        val received = files.filter { file -> RECEIVED_PREFIXES.any { file.name.startsWith(it) } }
+        val sources = arrayOf(
+            "Library (${files.size})",
+            "Received from PC (${received.size})",
+            "History",
+            "Import from phone…"
+        )
 
         AlertDialog.Builder(this)
             .setTitle("Open G-code")
-            .setItems(labels) { _, which ->
-                if (which == 0) {
-                    openGCodeFile()
-                } else {
-                    val file = files[which - 1]
-                    activityScope.launch { service.loadLibraryFile(file) }
-                    showPage(PAGE_JOB)
+            .setItems(sources) { _, which ->
+                when (which) {
+                    0 -> showFileListDialog("Library", files)
+                    1 -> showFileListDialog("Received from PC", received)
+                    2 -> showHistoryDialog()
+                    else -> openGCodeFile()
                 }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showFileListDialog(title: String, files: List<File>) {
+        val service = machineService ?: return
+        if (files.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage("No file.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(files.map { describeFile(it) }.toTypedArray()) { _, which ->
+                loadLibraryFile(service, files[which])
             }
             .setNeutralButton("Delete…") { _, _ -> showDeleteDialog(files) }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun loadLibraryFile(service: MachineService, file: File) {
+        activityScope.launch { service.loadLibraryFile(file) }
+        showPage(PAGE_JOB)
     }
 
     private fun showDeleteDialog(files: List<File>) {
@@ -1476,7 +1667,25 @@ class MainActivity : Activity() {
 
             AlertDialog.Builder(this@MainActivity)
                 .setTitle("Job history")
-                .setItems(labels, null)
+                .setItems(labels) { _, which ->
+                    // Reload the program when it is still in the library.
+                    val entry = entries.getOrNull(which) ?: return@setItems
+                    // Same name, same size and not modified since the job: same program.
+                    val file = service.libraryFiles().firstOrNull {
+                        it.name == entry.name &&
+                                it.length() == entry.sizeBytes &&
+                                it.lastModified() <= entry.startedAt
+                    }
+                    if (file != null) {
+                        loadLibraryFile(service, file)
+                    } else {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "${entry.name}: no longer in the library, or replaced since this job",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
                 .setNeutralButton("Clear") { _, _ ->
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("Clear history?")
@@ -1681,14 +1890,6 @@ class MainActivity : Activity() {
                 machineService?.updateSettings { it.copy(checkMachineLimits = checked) }
             }
         }
-        findViewById<View>(R.id.buttonLensCleaned).setOnClickListener {
-            confirmMaintenance("Lens cleaned?") { machineService?.recordMaintenance(lens = true) }
-        }
-        findViewById<View>(R.id.buttonBeltsChecked).setOnClickListener {
-            confirmMaintenance("Belts and wheels checked?") {
-                machineService?.recordMaintenance(lens = false)
-            }
-        }
         startOnBootSwitch.setOnCheckedChangeListener { _, checked ->
             if (!displayingSettings) {
                 machineService?.updateSettings { it.copy(startOnBoot = checked) }
@@ -1745,11 +1946,10 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.buttonRemoteDisconnect).setOnClickListener {
             machineService?.disconnectRemoteClient()
         }
-        remoteBadgeText.setOnClickListener { showPage(PAGE_SERVER) }
+        remoteBadgeText.setOnClickListener { showPage(PAGE_REMOTE) }
         configureCamera()
 
-        findViewById<View>(R.id.buttonHistory).setOnClickListener { showHistoryDialog() }
-        findViewById<View>(R.id.buttonLibrary).setOnClickListener { showOpenDialog() }
+        configureRemoteSections()
         findViewById<View>(R.id.buttonQuit).setOnClickListener { confirmQuit() }
     }
 
@@ -1799,7 +1999,6 @@ class MainActivity : Activity() {
         zAxisSwitch.isChecked = settings.zAxisEnabled
         characterCountingSwitch.isChecked = settings.characterCounting
         checkLimitsSwitch.isChecked = settings.checkMachineLimits
-        statisticsText.text = formatStatistics(settings.statistics)
         startOnBootSwitch.isChecked = settings.startOnBoot
         framingFeedChips.selectValue(settings.framingFeedRate)
         logLevelChips.selectValue(settings.logLevel.ordinal.toDouble())
@@ -1988,7 +2187,39 @@ class MainActivity : Activity() {
             }
     }
 
+    /* REMOTE page: GRBL server and camera sections fold on a tap of their header. */
+    private fun configureRemoteSections() {
+        listOf(
+            Triple(R.id.headerServer, R.id.sectionServer, "GRBL SERVER (LaserGRBL, LightBurn)"),
+            Triple(R.id.headerCamera, R.id.sectionCamera, "LIVE CAMERA (BROWSER)")
+        ).forEach { (headerId, sectionId, title) ->
+            val header = findViewById<TextView>(headerId)
+            val section = findViewById<View>(sectionId)
+            fun render() {
+                header.text = (if (section.visibility == View.VISIBLE) "▾  " else "▸  ") + title
+            }
+            header.setOnClickListener {
+                section.visibility =
+                    if (section.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                render()
+            }
+            render()
+        }
+    }
+
+    /* Browser address of the phone, large, at the top of REMOTE. */
+    private fun renderWebAddress(service: MachineService, status: MachineService.CameraStatus) {
+        val address = service.localIpAddresses().firstOrNull()
+        val port = status.port ?: MachineService.LIVE_PORT
+        webAddressText.text = when {
+            address == null -> "No Wi-Fi"
+            status.enabled -> "http://$address:$port"
+            else -> "$address  (web page off)"
+        }
+    }
+
     private fun renderCamera(service: MachineService, status: MachineService.CameraStatus) {
+        renderWebAddress(service, status)
         cameraInfoText.text = buildString {
             if (!status.enabled) {
                 append("Camera off.")
@@ -2063,7 +2294,10 @@ class MainActivity : Activity() {
         logJob =
             activityScope.launch {
                 setLog(service.logBook.snapshot().joinToString("\n"))
-                service.logBook.entries.collect { line -> displayLogLine(line) }
+                service.logBook.entries.collect { line ->
+                    displayLogLine(line)
+                    noteAlarmFromLog(line)
+                }
             }
     }
 
@@ -2101,7 +2335,7 @@ class MainActivity : Activity() {
     }
 
     private fun scrollLogToBottom() {
-        if (currentPage != PAGE_CONSOLE) return
+        if (currentPage != PAGE_MACHINE) return
         logScrollView.post { logScrollView.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 

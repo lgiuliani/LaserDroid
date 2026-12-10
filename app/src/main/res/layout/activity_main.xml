@@ -41,7 +41,7 @@
             android:minWidth="64dp"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
-            android:text="OFFLINE"
+            android:text="@string/activity_main_offline"
             android:textColor="#FF000000"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -58,7 +58,7 @@
             android:autoSizeTextType="uniform"
             android:gravity="end|center_vertical"
             android:maxLines="1"
-            android:text="X  ---.---  Y  ---.---"
+            android:text="@string/activity_main_x_y"
             android:textColor="@color/ld_text"
             android:textSize="17sp"
             android:textStyle="bold"
@@ -73,12 +73,29 @@
             android:gravity="center"
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
-            android:text="PC"
+            android:text="@string/activity_main_pc"
             android:textColor="#FF000000"
             android:textSize="11sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
+        <!-- Realtime overrides, shown only when not 100 %. -->
+        <TextView
+            android:id="@+id/textOverrideBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="26dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_state_chip"
+            android:backgroundTint="@color/ld_state_hold"
+            android:gravity="center"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:textColor="#FF000000"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <!-- Job progress and remaining time. -->
         <TextView
             android:id="@+id/textJobBadge"
             android:layout_width="wrap_content"
@@ -88,6 +105,69 @@
             android:textSize="13sp"
             android:textStyle="bold"
             android:visibility="gone" />
+
+    </LinearLayout>
+
+    <!--
+        Machine banner: ALARM (UNLOCK / HOME / RESET) or HOLD (RESUME),
+        reachable from every page. Hidden otherwise.
+    -->
+    <LinearLayout
+        android:id="@+id/machineBanner"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:background="@color/ld_state_alarm"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="2dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/textBanner"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="#FF000000"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/buttonBannerUnlock"
+            style="@style/LdButton"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:minWidth="76dp"
+            android:text="@string/action_unlock" />
+
+        <TextView
+            android:id="@+id/buttonBannerHome"
+            style="@style/LdButton"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:minWidth="68dp"
+            android:text="@string/action_home"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/buttonBannerResume"
+            style="@style/LdButton"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:minWidth="84dp"
+            android:text="@string/job_resume"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/buttonBannerReset"
+            style="@style/LdButton.Danger"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:minWidth="68dp"
+            android:textSize="14sp"
+            android:text="@string/action_reset" />
 
     </LinearLayout>
 
@@ -145,7 +225,7 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:drawableTop="@drawable/ic_open_with"
-            android:text="JOG" />
+            android:text="@string/tab_jog" />
         <TextView
             android:id="@+id/tabJob"
             style="@style/LdTab"
@@ -153,7 +233,7 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:drawableTop="@drawable/ic_play"
-            android:text="JOB" />
+            android:text="@string/tab_job" />
 
         <TextView
             android:id="@+id/tabServer"
@@ -162,7 +242,7 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:drawableTop="@drawable/ic_wifi"
-            android:text="SERVER" />
+            android:text="@string/tab_remote" />
         <TextView
             android:id="@+id/tabConsole"
             style="@style/LdTab"
@@ -170,7 +250,7 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:drawableTop="@drawable/ic_terminal"
-            android:text="CONSOLE" />
+            android:text="@string/tab_machine" />
 
         <TextView
             android:id="@+id/tabSettings"
@@ -179,7 +259,7 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:drawableTop="@drawable/ic_settings"
-            android:text="SETTINGS" />
+            android:text="@string/tab_settings" />
 
     </LinearLayout>
 

@@ -28,9 +28,9 @@
             android:layout_height="0dp"
             android:layout_weight="1"
             android:paddingTop="2dp"
-            android:text="No program loaded"
+            android:text="@string/job_no_program"
             android:textColor="@color/ld_text_secondary"
-            android:textSize="10sp"
+            android:textSize="12sp"
             android:typeface="monospace" />
 
         <TextView
@@ -38,8 +38,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="2dp"
-            android:text="EMPTY"
-            android:textSize="12sp"
+            android:text="@string/job_empty"
+            android:textColor="@color/ld_text"
+            android:textSize="14sp"
             android:textStyle="bold"
             android:typeface="monospace" />
 
@@ -52,21 +53,84 @@
             android:max="1000"
             android:progressTint="@color/ld_accent" />
 
+        <!-- Realtime overrides: tap the value to go back to 100 %. -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="44dp"
+            android:layout_marginTop="2dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/buttonFeedMinus"
+                style="@style/LdButton"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.8"
+                android:text="@string/override_minus" />
+
+            <TextView
+                android:id="@+id/buttonFeedReset"
+                style="@style/LdButton"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1.2"
+                android:maxLines="2"
+                android:textSize="12sp"
+                android:text="@string/override_speed_default" />
+
+            <TextView
+                android:id="@+id/buttonFeedPlus"
+                style="@style/LdButton"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.8"
+                android:text="@string/override_plus" />
+
+            <TextView
+                android:id="@+id/buttonPowerMinus"
+                style="@style/LdButton"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.8"
+                android:text="@string/override_minus" />
+
+            <TextView
+                android:id="@+id/buttonPowerReset"
+                style="@style/LdButton"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1.2"
+                android:maxLines="2"
+                android:textSize="12sp"
+                android:text="@string/override_power_default" />
+
+            <TextView
+                android:id="@+id/buttonPowerPlus"
+                style="@style/LdButton"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.8"
+                android:text="@string/override_plus" />
+
+        </LinearLayout>
+
+        <!-- Dry run (laser off) and air assist. -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <Switch
                 android:id="@+id/checkJobLaserOff"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
+                android:layout_weight="1.3"
                 android:checked="true"
                 android:paddingStart="4dp"
                 android:paddingEnd="8dp"
-                android:text="Laser OFF"
-                android:textSize="12sp"
+                android:text="@string/job_dry_run"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <Switch
@@ -79,15 +143,15 @@
                 android:drawableTint="@color/ld_text"
                 android:paddingStart="8dp"
                 android:paddingEnd="4dp"
-                android:text="Air (M8)"
-                android:textSize="12sp"
+                android:text="@string/job_air"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="48dp"
             android:orientation="horizontal">
 
             <TextView
@@ -96,12 +160,11 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:drawableTop="@drawable/ic_folder_open"
                 android:paddingTop="1dp"
                 android:paddingBottom="1dp"
                 android:drawablePadding="0dp"
-                android:textSize="10sp"
-                android:text="OPEN" />
+                android:drawableTop="@drawable/ic_folder_open"
+                android:text="@string/job_open" />
 
             <TextView
                 android:id="@+id/buttonJobFrame"
@@ -109,12 +172,11 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:drawableTop="@drawable/ic_frame"
                 android:paddingTop="1dp"
                 android:paddingBottom="1dp"
                 android:drawablePadding="0dp"
-                android:textSize="10sp"
-                android:text="FRAME" />
+                android:drawableTop="@drawable/ic_frame"
+                android:text="@string/job_frame" />
 
             <TextView
                 android:id="@+id/buttonJobCenter"
@@ -122,18 +184,18 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:drawableTop="@drawable/ic_center"
                 android:paddingTop="1dp"
                 android:paddingBottom="1dp"
                 android:drawablePadding="0dp"
-                android:textSize="10sp"
-                android:text="CENTER" />
+                android:drawableTop="@drawable/ic_center"
+                android:text="@string/job_center" />
 
         </LinearLayout>
 
+        <!-- START / PAUSE-RESUME (one toggle button) / STOP. -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="56dp"
             android:orientation="horizontal">
 
             <TextView
@@ -142,51 +204,35 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1.2"
-                android:drawableTop="@drawable/ic_play"
                 android:paddingTop="1dp"
                 android:paddingBottom="1dp"
                 android:drawablePadding="0dp"
-                android:textSize="10sp"
-                android:text="START" />
+                android:drawableTop="@drawable/ic_play"
+                android:text="@string/job_start" />
 
             <TextView
                 android:id="@+id/buttonJobPause"
                 style="@style/LdButton"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
+                android:layout_weight="1.2"
+                android:paddingTop="1dp"
+                android:paddingBottom="1dp"
+                android:drawablePadding="0dp"
                 android:drawableTop="@drawable/ic_pause"
-                android:paddingTop="1dp"
-                android:paddingBottom="1dp"
-                android:drawablePadding="0dp"
-                android:textSize="10sp"
-                android:text="PAUSE" />
-
-            <TextView
-                android:id="@+id/buttonJobResume"
-                style="@style/LdButton"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:drawableTop="@drawable/ic_play"
-                android:paddingTop="1dp"
-                android:paddingBottom="1dp"
-                android:drawablePadding="0dp"
-                android:textSize="10sp"
-                android:text="RESUME" />
+                android:text="@string/job_pause" />
 
             <TextView
                 android:id="@+id/buttonJobStop"
                 style="@style/LdButton.Danger"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1.2"
-                android:drawableTop="@drawable/ic_stop"
+                android:layout_weight="1"
                 android:paddingTop="1dp"
                 android:paddingBottom="1dp"
                 android:drawablePadding="0dp"
-                android:textSize="10sp"
-                android:text="STOP" />
+                android:drawableTop="@drawable/ic_stop"
+                android:text="@string/job_stop" />
 
         </LinearLayout>
 

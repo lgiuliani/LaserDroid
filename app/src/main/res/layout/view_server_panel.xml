@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 
-<!-- GRBL server page (portrait and landscape). -->
+<!-- REMOTE page (portrait and landscape): web address, GRBL server, live camera. -->
 
 <ScrollView
     xmlns:android="http://schemas.android.com/apk/res/android"
@@ -13,6 +13,40 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="6dp">
+
+        <!-- Browser address of the phone (camera page, future upload). -->
+        <TextView
+            android:id="@+id/textWebAddress"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:padding="8dp"
+            android:textColor="@color/ld_accent"
+            android:textIsSelectable="true"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:typeface="monospace" />
+
+        <!-- Section headers: tap to fold / unfold. -->
+        <TextView
+            android:id="@+id/headerServer"
+            style="@style/LdLabel"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingStart="10dp"
+            android:text="@string/remote_section_server"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/sectionServer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
         <TextView
             android:id="@+id/textRemoteInfo"
@@ -29,7 +63,7 @@
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:paddingStart="6dp"
-            android:text="GRBL server (Telnet 2323)"
+            android:text="@string/server_grbl_server_telnet_2323"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -38,7 +72,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="10dp"
-            android:text="MODE" />
+            android:text="@string/server_mode" />
 
         <com.laserdroid.ui.common.ChoiceChipsView
             android:id="@+id/chipsRemoteMode"
@@ -59,7 +93,7 @@
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:paddingStart="6dp"
-            android:text="Also WebSocket 8181 (LaserWebESP8266)"
+            android:text="@string/server_also_websocket_8181_laserwebesp8266"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -68,7 +102,7 @@
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:paddingStart="6dp"
-            android:text="Relay Jog / Unlock from the PC"
+            android:text="@string/server_relay_jog_unlock_from_the_pc"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -77,7 +111,7 @@
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:paddingStart="6dp"
-            android:text="Bridge: feed hold if the PC is lost"
+            android:text="@string/server_bridge_feed_hold_if_the_pc_is_lost"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -89,23 +123,39 @@
             android:drawableStart="@drawable/ic_close"
             android:paddingStart="24dp"
             android:paddingEnd="48dp"
-            android:text="DISCONNECT PC" />
+            android:text="@string/server_disconnect_pc" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingStart="4dp"
             android:paddingTop="10dp"
-            android:text="Any GRBL sender with a Telnet (raw TCP) or WebSocket connection can use this server: LaserGRBL, LightBurn (TCP), etc."
+            android:text="@string/server_any_grbl_sender_with_a_telnet_raw_tcp_or"
             android:textColor="@color/ld_text_secondary"
             android:textSize="11sp" />
 
+        </LinearLayout>
+
         <TextView
+            android:id="@+id/headerCamera"
             style="@style/LdLabel"
             android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingStart="10dp"
+            android:text="@string/remote_section_camera"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/sectionCamera"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingTop="18dp"
-            android:text="LIVE CAMERA (BROWSER)" />
+            android:orientation="vertical">
 
         <TextView
             android:id="@+id/textCameraInfo"
@@ -123,7 +173,7 @@
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:paddingStart="6dp"
-            android:text="Live camera (http 8080)"
+            android:text="@string/server_live_camera_http_8080"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -132,7 +182,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="8dp"
-            android:text="CAMERA" />
+            android:text="@string/server_camera" />
 
         <com.laserdroid.ui.common.ChoiceChipsView
             android:id="@+id/chipsCameraFacing"
@@ -144,7 +194,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="8dp"
-            android:text="RESOLUTION" />
+            android:text="@string/server_resolution" />
 
         <com.laserdroid.ui.common.ChoiceChipsView
             android:id="@+id/chipsCameraQuality"
@@ -156,7 +206,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="8dp"
-            android:text="FRAMES PER SECOND" />
+            android:text="@string/server_frames_per_second" />
 
         <com.laserdroid.ui.common.ChoiceChipsView
             android:id="@+id/chipsCameraFps"
@@ -168,7 +218,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="8dp"
-            android:text="ROTATION IN THE BROWSER" />
+            android:text="@string/server_rotation_in_the_browser" />
 
         <com.laserdroid.ui.common.ChoiceChipsView
             android:id="@+id/chipsCameraRotation"
@@ -180,7 +230,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="8dp"
-            android:text="EXPOSURE (EV, lower = less laser glare)" />
+            android:text="@string/server_exposure_ev_lower_less_laser_glare" />
 
         <com.laserdroid.ui.common.ChoiceChipsView
             android:id="@+id/chipsCameraExposure"
@@ -195,16 +245,18 @@
             android:drawableStart="@drawable/ic_lock_open"
             android:paddingStart="24dp"
             android:paddingEnd="48dp"
-            android:text="NEW ACCESS KEY" />
+            android:text="@string/server_new_access_key" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingStart="4dp"
             android:paddingTop="8dp"
-            android:text="Never point the camera at the laser beam or its direct reflection: it can damage the sensor. A laser safety filter (orange acrylic) in front of the lens also protects it and reduces glare. The camera only runs while a browser watches."
+            android:text="@string/server_never_point_the_camera_at_the_laser_beam"
             android:textColor="@color/ld_text_secondary"
             android:textSize="11sp" />
+
+        </LinearLayout>
 
     </LinearLayout>
 

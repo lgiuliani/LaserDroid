@@ -59,6 +59,9 @@ class JogPanelView @JvmOverloads constructor(
     /** Center button: absolute move to X0 Y0 at the selected speed. */
     var onHomeRequested: (speed: Double) -> Unit = { }
 
+    /** Short tap on the dial center: explain that it must be held. */
+    var onCenterHint: () -> Unit = { }
+
     /** STOP JOG button. */
     var onCancelRequested: () -> Unit = { }
 
@@ -105,6 +108,7 @@ class JogPanelView @JvmOverloads constructor(
         }
         dial.onContinuousStop = { onContinuousJogStop() }
         dial.onCenterClick = { onHomeRequested(getSelectedSpeed()) }
+        dial.onCenterTapTooShort = { onCenterHint() }
 
         cancelButton.setOnClickListener { onCancelRequested() }
         setZeroButton.setOnClickListener { onSetZeroRequested() }

@@ -9,7 +9,7 @@
         <item name="android:gravity">center</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
-        <item name="android:textSize">12sp</item>
+        <item name="android:textSize">14sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
@@ -31,7 +31,7 @@
         <item name="android:background">@drawable/bg_button_danger</item>
         <item name="android:textColor">@color/button_text_on_color</item>
         <item name="android:drawableTint">@color/button_text_on_color</item>
-        <item name="android:textSize">15sp</item>
+        <item name="android:textSize">16sp</item>
     </style>
 
     <!-- Navigation tab (bottom bar in portrait, rail in landscape). -->
@@ -42,7 +42,7 @@
         <item name="android:gravity">center</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
-        <item name="android:textSize">11sp</item>
+        <item name="android:textSize">12sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:drawablePadding">2dp</item>
         <item name="android:paddingTop">6dp</item>
@@ -52,7 +52,7 @@
     <!-- Small section label. -->
     <style name="LdLabel">
         <item name="android:textColor">@color/ld_text_secondary</item>
-        <item name="android:textSize">11sp</item>
+        <item name="android:textSize">12sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:paddingStart">4dp</item>
         <item name="android:paddingTop">4dp</item>

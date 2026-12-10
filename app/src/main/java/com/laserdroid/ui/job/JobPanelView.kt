@@ -45,17 +45,19 @@ class JobPanelView @JvmOverloads constructor(
     private val infoText: TextView
     private val statusText: TextView
     private val progressBar: ProgressBar
+    /* Dry run: the job runs with the laser off. */
     private val laserOffCheck: CompoundButton
     private val openButton: View
     private val startButton: TextView
     private val frameButton: View
     private val centerButton: View
     private val airSwitch: CompoundButton
-    private val pauseButton: View
-    private val resumeButton: View
+    /* PAUSE and RESUME share one toggle button. */
+    private val pauseButton: TextView
+    private var pauseShowsResume = false
     private val stopButton: View
-    private val feedResetButton: TextView
-    private val powerResetButton: TextView
+    private val feedResetButton: TextView?
+    private val powerResetButton: TextView?
     private val overrideButtons: List<View>
 
     private var displayedAnalysis: GCodeAnalysis? = null
@@ -79,7 +81,6 @@ class JobPanelView @JvmOverloads constructor(
         centerButton = findViewById(R.id.buttonJobCenter)
         airSwitch = findViewById(R.id.switchJobAir)
         pauseButton = findViewById(R.id.buttonJobPause)
-        resumeButton = findViewById(R.id.buttonJobResume)
         stopButton = findViewById(R.id.buttonJobStop)
         feedResetButton = findViewById(R.id.buttonFeedReset)
         powerResetButton = findViewById(R.id.buttonPowerReset)
@@ -92,8 +93,9 @@ class JobPanelView @JvmOverloads constructor(
             R.id.buttonPowerReset to OverrideCommand.SPINDLE_RESET,
             R.id.buttonPowerPlus to OverrideCommand.SPINDLE_PLUS_10
         )
-        overrideButtons = overrideActions.map { (id, command) ->
-            findViewById<View>(id).also { button ->
+        /* Optional views: a layout variant without overrides must not crash. */
+        overrideButtons = overrideActions.mapNotNull { (id, command) ->
+            findViewById<View?>(id)?.also { button ->
                 button.setOnClickListener { onOverrideRequested?.invoke(command) }
             }
         }
@@ -102,15 +104,17 @@ class JobPanelView @JvmOverloads constructor(
         frameButton.setOnClickListener { onFrameRequested?.invoke() }
         centerButton.setOnClickListener { onCenterRequested?.invoke() }
         startButton.setOnClickListener {
-            onStartRequested?.invoke(laserOffCheck.isChecked)
+            onStartRequested?.invoke(isLaserOffChecked)
         }
-        pauseButton.setOnClickListener { onPauseRequested?.invoke() }
-        resumeButton.setOnClickListener { onResumeRequested?.invoke() }
+        pauseButton.setOnClickListener {
+            if (pauseShowsResume) onResumeRequested?.invoke() else onPauseRequested?.invoke()
+        }
         stopButton.setOnClickListener { onStopRequested?.invoke() }
 
         updateButtons()
     }
 
+    /** Dry run selected: the job runs with the laser off. */
     var isLaserOffChecked: Boolean
         get() = laserOffCheck.isChecked
         set(value) {
@@ -159,8 +163,8 @@ class JobPanelView @JvmOverloads constructor(
 
     /** Overrides reported by the controller (Ov: field). */
     fun updateOverrides(values: OverrideValues) {
-        feedResetButton.text = "SPEED\n${values.feedPercent}%"
-        powerResetButton.text = "POWER\n${values.spindlePercent}%"
+        feedResetButton?.text = "SPEED\n${values.feedPercent}%"
+        powerResetButton?.text = "POWER\n${values.spindlePercent}%"
     }
 
     fun updateMachineState(state: MachineState) {
@@ -193,8 +197,18 @@ class JobPanelView @JvmOverloads constructor(
                 jobSnapshot.analysis != null
         centerButton.isEnabled = frameButton.isEnabled
         airSwitch.isEnabled = !state.isActive
-        pauseButton.isEnabled = connected && state.canPause
-        resumeButton.isEnabled = connected && state.canResume
+        val showResume = state.canResume
+        if (showResume != pauseShowsResume) {
+            pauseShowsResume = showResume
+            pauseButton.text = if (showResume) "RESUME" else "PAUSE"
+            pauseButton.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                0,
+                if (showResume) R.drawable.ic_play else R.drawable.ic_pause,
+                0,
+                0
+            )
+        }
+        pauseButton.isEnabled = connected && (state.canPause || state.canResume)
         stopButton.isEnabled = connected && (state.isActive || framingActive)
         laserOffCheck.isEnabled = !state.isActive
         overrideButtons.forEach { it.isEnabled = connected }
