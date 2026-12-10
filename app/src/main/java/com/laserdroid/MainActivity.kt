@@ -108,6 +108,7 @@ class MainActivity : Activity() {
         private val LOW_POWER_VALUES = listOf(1.0, 2.0, 5.0, 10.0)
         private val FRAMING_FEED_VALUES = listOf(1_000.0, 2_000.0, 3_000.0, 6_000.0)
         private val LOG_LEVEL_VALUES = listOf(1.0, 2.0, 3.0, 4.0, 5.0)
+        private val AUTO_SHUTDOWN_VALUES = listOf(0.0, 5.0, 15.0, 30.0, 60.0)
 
         /*
          * Sculpfun S10: CH340, VID 0x1A86 (6790) / PID 0x7523 (29987).
@@ -135,6 +136,8 @@ class MainActivity : Activity() {
     private lateinit var bootHelpText: TextView
     private lateinit var framingFeedChips: ChoiceChipsView
     private lateinit var logLevelChips: ChoiceChipsView
+    private lateinit var autoShutdownChips: ChoiceChipsView
+    private lateinit var autoShutdownHelpText: TextView
     private lateinit var soundsSwitch: CompoundButton
     private lateinit var aboutText: TextView
     private lateinit var remoteSwitch: CompoundButton
@@ -324,6 +327,8 @@ class MainActivity : Activity() {
         bootHelpText = findViewById(R.id.textBootHelp)
         framingFeedChips = findViewById(R.id.chipsFramingFeed)
         logLevelChips = findViewById(R.id.chipsLogLevel)
+        autoShutdownChips = findViewById(R.id.chipsAutoShutdown)
+        autoShutdownHelpText = findViewById(R.id.textAutoShutdownHelp)
         soundsSwitch = findViewById(R.id.switchSounds)
         aboutText = findViewById(R.id.textAbout)
         remoteSwitch = findViewById(R.id.switchRemote)
@@ -1528,6 +1533,28 @@ class MainActivity : Activity() {
             }
         }
 
+        autoShutdownChips.setChoices(AUTO_SHUTDOWN_VALUES, 0.0) { value ->
+            if (value == 0.0) "OFF" else formatNumber(value)
+        }
+        autoShutdownChips.onValueSelected = { value ->
+            val minutes = value.toInt()
+            machineService?.let { service ->
+                service.updateSettings { it.copy(autoShutdownMinutes = minutes) }
+                if (minutes > 0) {
+                    autoShutdownHelpText.text = "Checking root access..."
+                    activityScope.launch {
+                        val granted = service.checkRootAccess()
+                        autoShutdownHelpText.text = if (granted) {
+                            "Root OK: phone shuts down $minutes min after the CNC disconnects " +
+                                    "(warning 1 min before)."
+                        } else {
+                            "Root refused or missing: the phone cannot be shut down automatically."
+                        }
+                    }
+                }
+            }
+        }
+
         lowPowerChips.onValueSelected = { value ->
             machineService?.updateSettings { it.copy(lowPowerPercent = value) }
         }
@@ -1600,6 +1627,39 @@ class MainActivity : Activity() {
 
         findViewById<View>(R.id.buttonHistory).setOnClickListener { showHistoryDialog() }
         findViewById<View>(R.id.buttonLibrary).setOnClickListener { showOpenDialog() }
+        findViewById<View>(R.id.buttonQuit).setOnClickListener { confirmQuit() }
+    }
+
+    /**
+     * Quits the application: stops the service (USB, GRBL server,
+     * camera) and closes the activity. Refused while a job or a
+     * framing runs, so that the machine is never left unattended.
+     */
+    private fun confirmQuit() {
+        val service = machineService
+        if (service != null && (service.jobSnapshot.value.state.isActive || service.isFraming)) {
+            AlertDialog.Builder(this)
+                .setTitle("Quit LaserDroid")
+                .setMessage("A job is running. Stop it before quitting.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Quit LaserDroid")
+            .setMessage(
+                "The machine will be disconnected and the GRBL server and live camera stopped."
+            )
+            .setPositiveButton("Quit") { _, _ -> quitApplication() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun quitApplication() {
+        machineService?.let { it.logBook.info("Application closed by the user.") }
+        stopService(Intent(this, MachineService::class.java))
+        // onDestroy() unbinds: the service is then destroyed.
+        finishAndRemoveTask()
     }
 
     private fun observeSettings(service: MachineService) {
@@ -1617,6 +1677,7 @@ class MainActivity : Activity() {
         startOnBootSwitch.isChecked = settings.startOnBoot
         framingFeedChips.selectValue(settings.framingFeedRate)
         logLevelChips.selectValue(settings.logLevel.ordinal.toDouble())
+        autoShutdownChips.selectValue(settings.autoShutdownMinutes.toDouble())
         soundsSwitch.isChecked = settings.soundsEnabled
         remoteSwitch.isChecked = settings.remoteEnabled
         remoteModeChips.selectValue(if (settings.remoteMode == RemoteMode.RECEPTION) 0.0 else 1.0)

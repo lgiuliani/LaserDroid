@@ -54,7 +54,12 @@ data class AppSettings(
     /** Exposure compensation in EV (-2..+2), laser glare. */
     val cameraExposure: Int = 0,
     /** Access key required by the web page (generated). */
-    val cameraKey: String = ""
+    val cameraKey: String = "",
+    /**
+     * Shut the phone down after this many minutes without CNC
+     * connection (0 = never). Needs root (su).
+     */
+    val autoShutdownMinutes: Int = 0
 )
 
 private val Context.laserDroidSettings: DataStore<Preferences> by
@@ -88,6 +93,7 @@ class SettingsRepository(
         val CAMERA_ROTATION = intPreferencesKey("camera_rotation")
         val CAMERA_EXPOSURE = intPreferencesKey("camera_exposure")
         val CAMERA_KEY = stringPreferencesKey("camera_key")
+        val AUTO_SHUTDOWN = intPreferencesKey("auto_shutdown_minutes")
     }
 
     private val dataStore = context.applicationContext.laserDroidSettings
@@ -119,6 +125,7 @@ class SettingsRepository(
             preferences[Keys.CAMERA_ROTATION] = updated.cameraRotation
             preferences[Keys.CAMERA_EXPOSURE] = updated.cameraExposure
             preferences[Keys.CAMERA_KEY] = updated.cameraKey
+            preferences[Keys.AUTO_SHUTDOWN] = updated.autoShutdownMinutes
         }
     }
 
@@ -147,7 +154,9 @@ class SettingsRepository(
             cameraFps = preferences[Keys.CAMERA_FPS] ?: defaults.cameraFps,
             cameraRotation = preferences[Keys.CAMERA_ROTATION] ?: defaults.cameraRotation,
             cameraExposure = preferences[Keys.CAMERA_EXPOSURE] ?: defaults.cameraExposure,
-            cameraKey = preferences[Keys.CAMERA_KEY] ?: defaults.cameraKey
+            cameraKey = preferences[Keys.CAMERA_KEY] ?: defaults.cameraKey,
+            autoShutdownMinutes = (preferences[Keys.AUTO_SHUTDOWN] ?: defaults.autoShutdownMinutes)
+                .coerceAtLeast(0)
         )
     }
 }

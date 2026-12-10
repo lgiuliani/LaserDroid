@@ -61,6 +61,7 @@ import java.net.NetworkInterface
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -72,6 +73,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -116,6 +121,11 @@ class MachineService : Service() {
         const val LIVE_PORT = 8080
         private const val CAMERA_IDLE_STOP_MILLIS = 5_000L
         private const val REMOTE_DIRECTORY = "remote"
+
+        /* Automatic phone shutdown after CNC disconnection. */
+        private const val SHUTDOWN_WAKE_LOCK_TAG = "LaserDroid:auto-shutdown"
+        private const val SHUTDOWN_WARNING_MILLIS = 60_000L
+        private const val SU_TIMEOUT_SECONDS = 20L
     }
 
     inner class LocalBinder : Binder() {
@@ -285,6 +295,7 @@ class MachineService : Service() {
         observeRemote()
         processPointerRequests()
         refreshWakeLocks()
+        observeAutoShutdown()
 
         logBook.info("LaserDroid service started.")
     }
@@ -327,6 +338,88 @@ class MachineService : Service() {
             intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
         }
     }
+
+    /*
+     * ----------------------------------------------------
+     * AUTOMATIC PHONE SHUTDOWN
+     * ----------------------------------------------------
+     */
+
+    /*
+     * While the CNC is not connected (laser switched off, USB
+     * unplugged, never connected since start) and the delay is set,
+     * a countdown runs; any connection or setting change restarts it.
+     * A CPU wakelock keeps the countdown exact while the screen is off.
+     */
+    private fun observeAutoShutdown() {
+        serviceScope.launch {
+            combine(
+                snapshot.map { it.isConnected }.distinctUntilChanged(),
+                settings.map { it.autoShutdownMinutes }.distinctUntilChanged()
+            ) { connected, minutes -> connected to minutes }
+                .collectLatest { (connected, minutes) ->
+                    if (connected || minutes <= 0) return@collectLatest
+                    val total = minutes * 60_000L
+                    val wakeLock = newCpuWakeLock(SHUTDOWN_WAKE_LOCK_TAG)
+                        .apply { acquire(total + SHUTDOWN_WARNING_MILLIS) }
+                    try {
+                        logBook.info("CNC disconnected: phone shutdown in $minutes min.")
+                        delay((total - SHUTDOWN_WARNING_MILLIS).coerceAtLeast(0L))
+                        logBook.warning("Phone shutdown in 1 min (connect the CNC to cancel).")
+                        soundPlayer.play(SoundPlayer.Sound.WARNING)
+                        updateNotification("LaserDroid", "Phone shutdown in 1 min (CNC disconnected)")
+                        delay(minOf(total, SHUTDOWN_WARNING_MILLIS))
+                        if (jobSnapshot.value.state.isActive) {
+                            logBook.warning("Shutdown cancelled: a job is active.")
+                            return@collectLatest
+                        }
+                        logBook.warning("Phone shutdown (CNC disconnected for $minutes min).")
+                        delay(500L)
+                        if (!shutdownPhone()) {
+                            logBook.error("Phone shutdown failed: root (su) refused or missing.")
+                            soundPlayer.play(SoundPlayer.Sound.ERROR)
+                            updateNotification("LaserDroid", "Phone shutdown failed (root needed)")
+                        }
+                    } finally {
+                        wakeLock.releaseQuietly()
+                    }
+                }
+        }
+    }
+
+    /* Clean shutdown through the power manager, else kernel power-off. */
+    private suspend fun shutdownPhone(): Boolean =
+        runSu("svc power shutdown") || runSu("reboot -p")
+
+    /**
+     * Checks root access (asks Magisk/SuperSU for the grant now,
+     * not at shutdown time when nobody answers the prompt).
+     */
+    suspend fun checkRootAccess(): Boolean {
+        val granted = runSu("id", expectRootId = true)
+        if (granted) {
+            logBook.info("Root access granted: automatic shutdown available.")
+        } else {
+            logBook.warning("Root access refused: automatic shutdown will not work.")
+        }
+        return granted
+    }
+
+    private suspend fun runSu(command: String, expectRootId: Boolean = false): Boolean =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val process = ProcessBuilder("su", "-c", command)
+                    .redirectErrorStream(true)
+                    .start()
+                // Short output: waiting first cannot fill the pipe.
+                if (!process.waitFor(SU_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                    process.destroy()
+                    return@runCatching false
+                }
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                process.exitValue() == 0 && (!expectRootId || output.contains("uid=0"))
+            }.getOrDefault(false)
+        }
 
     /*
      * ----------------------------------------------------
