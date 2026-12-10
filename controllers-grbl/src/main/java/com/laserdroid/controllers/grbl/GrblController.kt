@@ -507,7 +507,10 @@ class GrblController(
         )
 
         /* GRBL flushed its buffers: no answer is pending any more. */
-        synchronized(streamLock) { orphanAnswers = 0 }
+        synchronized(streamLock) {
+            orphanAnswers = 0
+            activeStream?.discardOutstanding()
+        }
 
         notifyStream(CommandResult.Reset)
 
@@ -815,6 +818,14 @@ class GrblController(
         private var closed = false
 
         override val bufferSizeBytes: Int = GrblCommands.RX_BUFFER_SIZE
+
+        /*
+         * Called with streamLock held: the lines in flight were
+         * flushed (reset), no answer will come for them.
+         */
+        fun discardOutstanding() {
+            answered = sent
+        }
 
         /* Called with streamLock held. */
         fun deliverAnswer(result: CommandResult) {

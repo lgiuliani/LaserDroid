@@ -181,3 +181,33 @@ class CharacterCountingStreamingEngineTest {
         controller.close()
     }
 }
+
+class CharacterCountingResetTest {
+
+    @Test
+    fun `lines flushed by a reset are not counted as orphan answers`() = runBlocking {
+        val transport = FakeSerialTransport()
+        val controller = GrblController(transport)
+        controller.connect()
+        // The '?' sent after the banner must not loop back synchronously.
+        transport.respondToStatusQueries = false
+        transport.holdAnswers = true
+        val engine = CharacterCountingStreamingEngine(controller)
+        val lines = (1..50).map {
+            GCodeNormalizer().normalize(it.toLong(), "G1 X$it.123 Y$it.456 S500")
+        }
+
+        val run = async { engine.execute(lines.asSequence(), 50) }
+        delay(100)
+        transport.emitIncomingText("Grbl 1.1h ['\$' for help]\r\n")
+        val result = withTimeout(5_000) { run.await() }
+        assertIs<StreamingState.Failed>(result)
+        assertEquals(StreamingFailure.Reset, result.reason)
+
+        // GRBL flushed its buffer: the held answers never come.
+        transport.holdAnswers = false
+        val ack = withTimeout(3_000) { controller.executeCommand("G0 X0", 1_000) }
+        assertEquals(CommandResult.Acknowledged, ack)
+        controller.close()
+    }
+}
