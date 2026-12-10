@@ -66,6 +66,7 @@
     <string name="settings_start_frame_and_center_are_refused_when">START, FRAME and CENTER are refused when the program, placed at the work origin, leaves the machine travel.</string>
     <string name="settings_phone">PHONE</string>
     <string name="settings_start_laserdroid_when_the_phone_starts">Start LaserDroid when the phone starts</string>
+    <string name="settings_kiosk_lock">Lock the phone on LaserDroid (dedicated mode)</string>
     <string name="settings_use_laserdroid_as_home_screen_kiosk">Use LaserDroid as home screen (kiosk)</string>
     <string name="settings_shut_down_phone_after_cnc_disconnected_m">SHUT DOWN PHONE AFTER CNC DISCONNECTED (min)</string>
     <string name="settings_needs_root_su_countdown_restarts_when_th">Needs root (su). Countdown restarts when the CNC connects; warning 1 min before.</string>

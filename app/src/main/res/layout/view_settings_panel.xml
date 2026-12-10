@@ -124,6 +124,24 @@
             android:textColor="@color/ld_text_secondary"
             android:textSize="11sp" />
 
+        <Switch
+            android:id="@+id/switchKioskLock"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:paddingStart="6dp"
+            android:text="@string/settings_kiosk_lock"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/textKioskHelp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="6dp"
+            android:paddingBottom="4dp"
+            android:textColor="@color/ld_text_secondary"
+            android:textSize="11sp" />
+
         <TextView
             style="@style/LdLabel"
             android:layout_width="match_parent"

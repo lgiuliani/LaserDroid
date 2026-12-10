@@ -53,6 +53,7 @@ import com.laserdroid.core.machine.MachineOperationResult
 import com.laserdroid.core.machine.MachineSnapshot
 import com.laserdroid.core.remote.RemoteMode
 import com.laserdroid.core.remote.RemoteStatus
+import com.laserdroid.kiosk.Kiosk
 import com.laserdroid.service.AppSettings
 import com.laserdroid.service.JobHistoryEntry
 import com.laserdroid.service.LogLevel
@@ -158,6 +159,8 @@ class MainActivity : Activity() {
     private lateinit var startOnBootSwitch: CompoundButton
     private lateinit var homeAppSwitch: CompoundButton
     private lateinit var bootHelpText: TextView
+    private lateinit var kioskLockSwitch: CompoundButton
+    private lateinit var kioskHelpText: TextView
     private lateinit var framingFeedChips: ChoiceChipsView
     private lateinit var logLevelChips: ChoiceChipsView
     private lateinit var autoShutdownChips: ChoiceChipsView
@@ -302,6 +305,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         renderBootHelp()
+        Kiosk.enforce(this)
+        renderKiosk()
         // Camera in background needs the service promoted while visible.
         machineService?.refreshCameraForeground()
     }
@@ -360,6 +365,8 @@ class MainActivity : Activity() {
         startOnBootSwitch = findViewById(R.id.switchStartOnBoot)
         homeAppSwitch = findViewById(R.id.switchHomeApp)
         bootHelpText = findViewById(R.id.textBootHelp)
+        kioskLockSwitch = findViewById(R.id.switchKioskLock)
+        kioskHelpText = findViewById(R.id.textKioskHelp)
         framingFeedChips = findViewById(R.id.chipsFramingFeed)
         logLevelChips = findViewById(R.id.chipsLogLevel)
         autoShutdownChips = findViewById(R.id.chipsAutoShutdown)
@@ -1826,6 +1833,49 @@ class MainActivity : Activity() {
     }
 
     /*
+     * Dedicated mode (device owner): switch = lock task on/off,
+     * long press = remove device owner (back to a normal phone).
+     */
+    private fun configureKiosk() {
+        kioskLockSwitch.setOnCheckedChangeListener { _, checked ->
+            if (Kiosk.isDeviceOwner(this) && checked != Kiosk.isLockWanted(this)) {
+                Kiosk.setLockWanted(this, checked)
+                renderKiosk()
+            }
+        }
+        kioskLockSwitch.setOnLongClickListener {
+            if (!Kiosk.isDeviceOwner(this)) return@setOnLongClickListener false
+            AlertDialog.Builder(this)
+                .setTitle("Leave dedicated mode")
+                .setMessage(
+                    "Remove LaserDroid as device owner? The phone becomes a normal phone " +
+                            "again. Making it dedicated again needs a PC (adb)."
+                )
+                .setPositiveButton("Remove") { _, _ ->
+                    Kiosk.removeDeviceOwner(this)
+                    renderKiosk()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+            true
+        }
+        renderKiosk()
+    }
+
+    private fun renderKiosk() {
+        val owner = Kiosk.isDeviceOwner(this)
+        kioskLockSwitch.isEnabled = owner
+        kioskLockSwitch.isChecked = owner && Kiosk.isLockWanted(this)
+        kioskHelpText.text = if (owner) {
+            "Locked: no status bar, no lock screen, no other app. Power menu stays " +
+                    "available. Long press to remove the dedicated mode."
+        } else {
+            "Needs a PC once: adb shell dpm set-device-owner " +
+                    "com.laserdroid/.kiosk.KioskAdminReceiver (phone without account)."
+        }
+    }
+
+    /*
      * ----------------------------------------------------
      * SETTINGS
      * ----------------------------------------------------
@@ -1904,6 +1954,7 @@ class MainActivity : Activity() {
             renderBootHelp()
         }
         renderBootHelp()
+        configureKiosk()
         logLevelChips.onValueSelected = { value ->
             val level = LogLevel.entries[value.toInt().coerceIn(0, LogLevel.entries.lastIndex)]
             machineService?.updateSettings { it.copy(logLevel = level) }
