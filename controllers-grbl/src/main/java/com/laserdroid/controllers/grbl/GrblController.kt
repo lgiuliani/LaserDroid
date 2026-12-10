@@ -472,8 +472,12 @@ class GrblController(
             ControllerEvent.ResetDetected(banner)
         )
 
-        runCatching {
+        try {
             requestStatus()
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            // Link lost: reported by the connection state.
         }
     }
 

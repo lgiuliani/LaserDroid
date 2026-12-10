@@ -2,6 +2,7 @@ package com.laserdroid.core.remote
 
 import java.io.BufferedWriter
 import java.io.File
+import java.io.IOException
 
 /**
  * Records the program lines received from LaserGRBL into a
@@ -78,7 +79,11 @@ class ProgramCapture(
 
     /** Discards a partial program (reset, disconnection, size). */
     fun cancel() {
-        runCatching { writer?.close() }
+        try {
+            writer?.close()
+        } catch (exception: IOException) {
+            // Discarded capture: a close failure does not matter.
+        }
         file?.delete()
         writer = null
         file = null

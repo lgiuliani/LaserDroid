@@ -271,7 +271,13 @@ class RemoteManager(
         override fun start() {
             forward = scope.launch {
                 link.incoming.collect { bytes ->
-                    runCatching { endpoint.send(bytes) }
+                    try {
+                        endpoint.send(bytes)
+                    } catch (exception: CancellationException) {
+                        throw exception
+                    } catch (exception: Exception) {
+                        // PC gone: the server reports the disconnection.
+                    }
                 }
             }
         }

@@ -499,7 +499,7 @@ class JobManager(
         runJob?.cancelAndJoin()
         runJob = null
 
-        runCatching {
+        try {
             if (!immediate) {
                 activeController.pause()
                 withTimeoutOrNull(config.stopHoldTimeoutMillis.milliseconds) {
@@ -510,8 +510,12 @@ class JobManager(
                     }
                 }
             }
-            activeController.stop()
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            // Feed hold not sent (link lost): the reset is still attempted.
         }
+        bestEffort { activeController.stop() }
 
         finish(
             state = JobState.ABORTED,
@@ -524,7 +528,7 @@ class JobManager(
          */
         scope.launch {
             delay((config.stopHoldTimeoutMillis / 3).milliseconds)
-            runCatching { activeController.requestStatus() }
+            bestEffort { activeController.requestStatus() }
         }
         true
     }
@@ -571,7 +575,7 @@ class JobManager(
                         config.ackInactivityTimeoutMillis
                     )
                     if (ack != CommandResult.Acknowledged) {
-                        runCatching { activeController.stop() }
+                        bestEffort { activeController.stop() }
                         finish(JobState.ERROR, "Preparation command '$command' failed: $ack")
                         return@coroutineScope
                     }
@@ -597,7 +601,7 @@ class JobManager(
                 // stop() / detachMachine() own the final state.
                 throw exception
             } catch (exception: Exception) {
-                runCatching { activeController.stop() }
+                bestEffort { activeController.stop() }
                 finish(
                     JobState.ERROR,
                     "Streaming failure: " +
@@ -641,7 +645,7 @@ class JobManager(
                 when (val reason = result.reason) {
                     is StreamingFailure.Rejected -> {
                         // Stop feeding and stop the machine.
-                        runCatching { activeController.stop() }
+                        bestEffort { activeController.stop() }
                         finish(
                             JobState.ERROR,
                             "GRBL error:${reason.code ?: "?"} at line ${result.lineNumber}: ${result.command}"
@@ -652,7 +656,7 @@ class JobManager(
                         "GRBL ALARM:${reason.code ?: "?"} at line ${result.lineNumber}"
                     )
                     StreamingFailure.Timeout -> {
-                        runCatching { activeController.stop() }
+                        bestEffort { activeController.stop() }
                         finish(
                             JobState.ERROR,
                             "No response from controller at line ${result.lineNumber}"
@@ -820,6 +824,20 @@ class JobManager(
                     message = message
                 )
             }
+        }
+    }
+
+    /*
+     * Best-effort machine command (reset, status) on an error or
+     * stop path: a link failure is ignored, cancellation is not.
+     */
+    private suspend inline fun bestEffort(block: () -> Unit) {
+        try {
+            block()
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            // Link lost: reported by the machine state.
         }
     }
 }
