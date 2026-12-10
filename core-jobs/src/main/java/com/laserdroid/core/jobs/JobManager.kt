@@ -239,12 +239,17 @@ class JobManager(
         val activeMachine = machine
         val analysis = current.analysis
 
+        if (programSource == null || analysis == null) {
+            return@withLock JobStartResult.Rejected("No program loaded")
+        }
+        if (activeController == null || activeMachine == null) {
+            return@withLock JobStartResult.Rejected("Machine not connected")
+        }
+
         val rejection = when {
             current.isRecoverable ->
                 "Interrupted job: choose Resume, Restart or Cancel"
             !current.state.canStart -> "Job state ${current.state}"
-            programSource == null || analysis == null -> "No program loaded"
-            activeController == null || activeMachine == null -> "Machine not connected"
             analysis.hasErrors -> "Program has ${analysis.errorCount} blocking error(s)"
             analysis.executableCommands == 0 -> "Program is empty"
             else -> null
@@ -254,7 +259,7 @@ class JobManager(
             return@withLock JobStartResult.Rejected(rejection)
         }
 
-        if (!activeMachine!!.beginJob()) {
+        if (!activeMachine.beginJob()) {
             return@withLock JobStartResult.Rejected(
                 "Machine is not Idle (${activeMachine.snapshot.value.machineState})"
             )
@@ -268,14 +273,14 @@ class JobManager(
             analysis = analysis,
             laserOff = laserOff,
             airAssist = airAssist,
-            totalCommands = analysis!!.executableCommands,
+            totalCommands = analysis.executableCommands,
             startedAtMillis = clock()
         )
 
         runJob = scope.launch {
             runProgram(
-                programSource!!,
-                activeController!!,
+                programSource,
+                activeController,
                 activeMachine,
                 laserOff,
                 preamble = if (airAssist) listOf(WorkshopCommands.AIR_ON) else emptyList(),
@@ -358,18 +363,16 @@ class JobManager(
             ) {
                 return@withLock JobStartResult.Rejected("Nothing to recover")
             }
-            if (!assessment.positionTrusted && !assessment.canResynchronize) {
-                return@withLock JobStartResult.Rejected(
-                    "Unknown position at line ${assessment.lineNumber}"
-                )
-            }
-
+            val expectedX = assessment.expectedX
+            val expectedY = assessment.expectedY
             val preamble = mutableListOf<String>()
             if (!assessment.positionTrusted) {
-                preamble += WorkshopCommands.resynchronize(
-                    assessment.expectedX!!,
-                    assessment.expectedY!!
-                )
+                if (expectedX == null || expectedY == null) {
+                    return@withLock JobStartResult.Rejected(
+                        "Unknown position at line ${assessment.lineNumber}"
+                    )
+                }
+                preamble += WorkshopCommands.resynchronize(expectedX, expectedY)
             }
 
             val resume = mode == RecoveryMode.RESUME

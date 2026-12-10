@@ -1581,7 +1581,7 @@ class MainActivity : Activity() {
         }
         renderBootHelp()
         logLevelChips.onValueSelected = { value ->
-            val level = LogLevel.values()[value.toInt().coerceIn(0, LogLevel.values().lastIndex)]
+            val level = LogLevel.entries[value.toInt().coerceIn(0, LogLevel.entries.lastIndex)]
             machineService?.updateSettings { it.copy(logLevel = level) }
         }
         soundsSwitch.setOnCheckedChangeListener { _, checked ->
