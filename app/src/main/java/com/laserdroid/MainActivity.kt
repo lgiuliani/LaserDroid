@@ -1621,13 +1621,18 @@ class MainActivity : Activity() {
                 .setItems(labels) { _, which ->
                     // Reload the program when it is still in the library.
                     val entry = entries.getOrNull(which) ?: return@setItems
-                    val file = service.libraryFiles().firstOrNull { it.name == entry.name }
+                    // Same name, same size and not modified since the job: same program.
+                    val file = service.libraryFiles().firstOrNull {
+                        it.name == entry.name &&
+                                it.length() == entry.sizeBytes &&
+                                it.lastModified() <= entry.startedAt
+                    }
                     if (file != null) {
                         loadLibraryFile(service, file)
                     } else {
                         Toast.makeText(
                             this@MainActivity,
-                            "${entry.name} is no longer in the library",
+                            "${entry.name}: no longer in the library, or replaced since this job",
                             Toast.LENGTH_LONG
                         ).show()
                     }
