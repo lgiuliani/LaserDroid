@@ -70,6 +70,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -318,7 +319,11 @@ class MachineService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onDestroy() {
-        runCatching { unregisterReceiver(usbDetachReceiver) }
+        try {
+            unregisterReceiver(usbDetachReceiver)
+        } catch (exception: IllegalArgumentException) {
+            // Not registered: onCreate failed before registration.
+        }
         remoteManager.close()
         liveServer.stop()
         cameraStreamer.stop()
@@ -329,7 +334,7 @@ class MachineService : Service() {
         soundPlayer.close()
         logBook.info("LaserDroid service stopped.")
         logBook.close()
-        runCatching { historyStore.close() }
+        ignoreFailure { historyStore.close() }
         _snapshot.value = MachineSnapshot.initial()
         serviceScope.cancel()
         super.onDestroy()
@@ -529,8 +534,7 @@ class MachineService : Service() {
                 logBook.warning("GRBL settings not read: $settingsResult")
             }
             // $I: firmware identification (history, LaserGRBL).
-            runCatching { manager.requestBuildInfo() }
-            Unit
+            bestEffort { manager.requestBuildInfo() }
         }.onSuccess {
             logBook.info("Machine connected.")
             soundPlayer.play(SoundPlayer.Sound.CONNECT)
@@ -548,7 +552,7 @@ class MachineService : Service() {
     }
 
     suspend fun disconnect() {
-        machineManager?.let { manager -> runCatching { manager.disconnect() } }
+        machineManager?.let { manager -> bestEffort { manager.disconnect() } }
         closeMachineBackend("Disconnected by user")
         _snapshot.value = MachineSnapshot.initial()
         logBook.info("Machine disconnected.")
@@ -595,7 +599,7 @@ class MachineService : Service() {
         firmwareVersion = null
 
         // Tolerates a device that already disappeared.
-        runCatching { usbConnection.close() }
+        ignoreFailure { usbConnection.close() }
     }
 
     /*
@@ -900,7 +904,7 @@ class MachineService : Service() {
     }
 
     private fun PowerManager.WakeLock?.releaseQuietly() {
-        runCatching { this?.takeIf { it.isHeld }?.release() }
+        ignoreFailure { this?.takeIf { it.isHeld }?.release() }
     }
 
     /* Renews the CPU wakelocks still wanted before they time out. */
@@ -979,7 +983,7 @@ class MachineService : Service() {
     fun stopFraming() {
         val activeManager = machineManager ?: return
         serviceScope.launch {
-            runCatching { activeManager.stopFraming() }
+            bestEffort { activeManager.stopFraming() }
             logBook.warning("Framing stopped.")
         }
     }
@@ -1015,7 +1019,7 @@ class MachineService : Service() {
                 } else {
                     pointerWatchdog?.cancel()
                     pointerWatchdog = null
-                    runCatching { activeManager.laserPointerOff() }
+                    bestEffort { activeManager.laserPointerOff() }
                     logBook.info("LASER OFF")
                 }
             }
@@ -1121,7 +1125,7 @@ class MachineService : Service() {
             toGrblAnswer(machineManager?.relayJog(line))
 
         override suspend fun cancelJog() {
-            runCatching { machineManager?.cancelJog() }
+            bestEffort { machineManager?.cancelJog() }
         }
 
         override suspend fun unlock(): String =
@@ -1168,7 +1172,7 @@ class MachineService : Service() {
                 settings.value.remotePauseOnLoss &&
                 (state == MachineState.Running || state == MachineState.Jog)
             ) {
-                runCatching { usbTransport?.write("!".toByteArray()) }
+                bestEffort { usbTransport?.write("!".toByteArray()) }
                 logBook.warning("PC lost while moving: feed hold sent (RESET or ~ from the console).")
                 soundPlayer.play(SoundPlayer.Sound.WARNING)
             }
@@ -1211,7 +1215,7 @@ class MachineService : Service() {
                     }
             }
         } else {
-            runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
+            ignoreFailure { wifiLock?.takeIf { it.isHeld }?.release() }
             wifiLock = null
         }
 
@@ -1549,7 +1553,7 @@ class MachineService : Service() {
             ?.takeIf { it.isNotEmpty() }
             ?.let { MachineProfile.fromGrblSettings(it) }
         // Touch: most recent first in the library.
-        runCatching { file.setLastModified(System.currentTimeMillis()) }
+        file.setLastModified(System.currentTimeMillis())
         val result = jobManager.load(newSource = FileGCodeSource(file), profile = profile)
         result.onFailure { logBook.error("Load failed: ${it.message}") }
         return result
@@ -1737,4 +1741,30 @@ class MachineService : Service() {
 
     private fun formatCoordinate(value: Double): String =
         String.format(Locale.US, "%.3f", value)
+
+    /*
+     * Best-effort cleanup (receivers, locks, files): a failure only
+     * means the resource is already gone.
+     */
+    private inline fun ignoreFailure(block: () -> Unit) {
+        try {
+            block()
+        } catch (exception: Exception) {
+            // Already released or closed.
+        }
+    }
+
+    /*
+     * Best-effort machine command (stop, laser off, jog cancel...):
+     * link errors are ignored, coroutine cancellation is not.
+     */
+    private suspend inline fun bestEffort(block: () -> Unit) {
+        try {
+            block()
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            // Link lost: reported by the connection state.
+        }
+    }
 }
