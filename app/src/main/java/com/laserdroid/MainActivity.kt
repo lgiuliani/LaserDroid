@@ -1751,7 +1751,8 @@ class MainActivity : Activity() {
             jogPanel.setZAxisEnabled(zAxisEnabled)
             renderMachine(lastMachineSnapshot)
         }
-        aboutText.text = "Log file: ${service.logBook.currentFile.absolutePath}\n" +
+        aboutText.text = "LaserDroid ${service.appVersion}\n" +
+                "Log file: ${service.logBook.currentFile.absolutePath}\n" +
                 "Library: ${File(filesDir, "library").absolutePath}"
     }
 
