@@ -68,6 +68,8 @@ data class AppSettings(
     val cameraExposure: Int = 0,
     /** Send G-code files from the web page (same server as the camera). */
     val webUploadEnabled: Boolean = false,
+    /** System statistics (RAM, CPU, temperatures, camera) on the web page. */
+    val webStatsEnabled: Boolean = false,
     /** Access key required by the web page (generated). */
     val cameraKey: String = "",
     /**
@@ -121,6 +123,7 @@ class SettingsRepository(
         val CAMERA_EXPOSURE = intPreferencesKey("camera_exposure")
         val CAMERA_KEY = stringPreferencesKey("camera_key")
         val WEB_UPLOAD = booleanPreferencesKey("web_upload_enabled")
+        val WEB_STATS = booleanPreferencesKey("web_stats_enabled")
         val AUTO_SHUTDOWN = intPreferencesKey("auto_shutdown_minutes")
     }
 
@@ -161,6 +164,7 @@ class SettingsRepository(
             preferences[Keys.CAMERA_EXPOSURE] = updated.cameraExposure
             preferences[Keys.CAMERA_KEY] = updated.cameraKey
             preferences[Keys.WEB_UPLOAD] = updated.webUploadEnabled
+            preferences[Keys.WEB_STATS] = updated.webStatsEnabled
             preferences[Keys.AUTO_SHUTDOWN] = updated.autoShutdownMinutes
         }
     }
@@ -202,6 +206,7 @@ class SettingsRepository(
             cameraExposure = preferences[Keys.CAMERA_EXPOSURE] ?: defaults.cameraExposure,
             cameraKey = preferences[Keys.CAMERA_KEY] ?: defaults.cameraKey,
             webUploadEnabled = preferences[Keys.WEB_UPLOAD] ?: defaults.webUploadEnabled,
+            webStatsEnabled = preferences[Keys.WEB_STATS] ?: defaults.webStatsEnabled,
             autoShutdownMinutes = (preferences[Keys.AUTO_SHUTDOWN] ?: defaults.autoShutdownMinutes)
                 .coerceAtLeast(0)
         )

@@ -75,6 +75,16 @@ class CameraStreamer(
     var isRunning = false
         private set
 
+    /** Actual capture size while running, e.g. "1280x720". */
+    @Volatile
+    var activeSize: String? = null
+        private set
+
+    /** "direct" (legacy camera API) or "camera2", while running. */
+    @Volatile
+    var activeMode: String? = null
+        private set
+
     override fun latestFrame(): ByteArray? = frame
 
     override fun frameNumber(): Long = counter
@@ -154,6 +164,8 @@ class CameraStreamer(
                     stop()
                 }
             }, cameraHandler)
+            activeSize = "${size.width}x${size.height}"
+            activeMode = "camera2"
             log("Camera started: ${size.width}x${size.height}, ${config.fps} fps.")
         } catch (exception: Exception) {
             log("Camera start failed: ${exception.message}")
@@ -220,6 +232,8 @@ class CameraStreamer(
     fun stop() {
         if (!isRunning && device == null) return
         isRunning = false
+        activeSize = null
+        activeMode = null
         runCatching { session?.close() }
         runCatching { device?.close() }
         runCatching { reader?.close() }
@@ -298,6 +312,8 @@ class CameraStreamer(
             legacyTexture = texture
             camera.setPreviewTexture(texture)
             camera.startPreview()
+            activeSize = "${size.width}x${size.height}"
+            activeMode = "direct"
             log("Camera started (direct): ${size.width}x${size.height}, ${config.fps} fps.")
         } catch (exception: Exception) {
             log("Camera start failed: ${exception.message}")
