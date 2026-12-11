@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.ImageFormat
 import android.graphics.Rect
+import android.graphics.SurfaceTexture
 import android.graphics.YuvImage
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
@@ -29,6 +30,11 @@ import kotlin.math.abs
  *
  * YUV_420_888 frames are converted to NV21 then compressed with
  * YuvImage: reliable on old devices at 640x480 / 10 fps.
+ *
+ * LEGACY devices (camera HAL1, e.g. Snapdragon 801 phones): Camera2 is
+ * only an in-app emulation there (extra GL rendering and YUV copies).
+ * The camera is then driven through the original API, which hands the
+ * ISP's NV21 frames over directly, at the requested frame rate only.
  */
 class CameraStreamer(
     context: Context,
@@ -61,6 +67,10 @@ class CameraStreamer(
     private var reader: ImageReader? = null
     private var lastFrameAt = 0L
 
+    @Suppress("DEPRECATION")
+    private var legacyCamera: android.hardware.Camera? = null
+    private var legacyTexture: SurfaceTexture? = null
+
     @Volatile
     var isRunning = false
         private set
@@ -88,12 +98,22 @@ class CameraStreamer(
         }
 
         val characteristics = cameraManager.getCameraCharacteristics(cameraId)
-        val size = selectSize(characteristics, config.width, config.height)
 
         val handlerThread = HandlerThread("laserdroid-camera").also { it.start() }
         val cameraHandler = Handler(handlerThread.looper)
         thread = handlerThread
         handler = cameraHandler
+
+        if (characteristics.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL) ==
+            CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY
+        ) {
+            isRunning = true
+            // Camera1 callbacks arrive on the looper of the opening thread.
+            cameraHandler.post { startLegacy(cameraId, config) }
+            return
+        }
+
+        val size = selectSize(characteristics, config.width, config.height)
 
         val imageReader = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 2)
         reader = imageReader
@@ -203,6 +223,7 @@ class CameraStreamer(
         runCatching { session?.close() }
         runCatching { device?.close() }
         runCatching { reader?.close() }
+        stopLegacy()
         session = null
         device = null
         reader = null
@@ -211,6 +232,88 @@ class CameraStreamer(
         handler = null
         frame = null
         log("Camera stopped.")
+    }
+
+    /*
+     * ----------------------------------------------------
+     * LEGACY (HAL1) DEVICES: original camera API
+     * ----------------------------------------------------
+     */
+
+    @Suppress("DEPRECATION")
+    private fun startLegacy(cameraId: String, config: Config) {
+        if (!isRunning) return
+        try {
+            val camera = android.hardware.Camera.open(cameraId.toInt())
+            legacyCamera = camera
+            val parameters = camera.parameters
+            val size = parameters.supportedPreviewSizes
+                .filter { it.width <= config.width && it.height <= config.height }
+                .maxByOrNull { it.width * it.height }
+                ?: parameters.supportedPreviewSizes.minByOrNull {
+                    abs(it.width * it.height - config.width * config.height)
+                }!!
+            parameters.setPreviewSize(size.width, size.height)
+            parameters.previewFormat = ImageFormat.NV21
+            // Lowest sensor rate that still gives the wanted fps: less ISP work.
+            val wanted = config.fps.coerceIn(1, 30) * 1_000
+            parameters.supportedPreviewFpsRange
+                .filter { it[1] >= wanted }
+                .minByOrNull { (it[1] - wanted) * 4 + (it[1] - it[0]) }
+                ?.let { parameters.setPreviewFpsRange(it[0], it[1]) }
+            if (android.hardware.Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO in parameters.supportedFocusModes) {
+                parameters.focusMode = android.hardware.Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO
+            }
+            val step = parameters.exposureCompensationStep
+            if (step > 0f) {
+                parameters.exposureCompensation = (config.exposure / step).toInt()
+                    .coerceIn(parameters.minExposureCompensation, parameters.maxExposureCompensation)
+            }
+            camera.parameters = parameters
+
+            val frameBytes = size.width * size.height * 3 / 2
+            repeat(3) { camera.addCallbackBuffer(ByteArray(frameBytes)) }
+            val interval = 1_000L / config.fps.coerceIn(1, 30)
+            val width = size.width
+            val height = size.height
+            camera.setPreviewCallbackWithBuffer { data, source ->
+                try {
+                    val now = System.currentTimeMillis()
+                    if (data != null && now - lastFrameAt >= interval) {
+                        lastFrameAt = now
+                        val output = ByteArrayOutputStream(width * height / 4)
+                        YuvImage(data, ImageFormat.NV21, width, height, null)
+                            .compressToJpeg(Rect(0, 0, width, height), config.jpegQuality, output)
+                        frame = output.toByteArray()
+                        counter++
+                    }
+                } catch (exception: Exception) {
+                    // Skip a bad frame.
+                } finally {
+                    source?.addCallbackBuffer(data)
+                }
+            }
+            // HAL1 needs a preview target; frames are only read from the callback.
+            val texture = SurfaceTexture(LEGACY_TEXTURE_NAME)
+            legacyTexture = texture
+            camera.setPreviewTexture(texture)
+            camera.startPreview()
+            log("Camera started (direct): ${size.width}x${size.height}, ${config.fps} fps.")
+        } catch (exception: Exception) {
+            log("Camera start failed: ${exception.message}")
+            stop()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun stopLegacy() {
+        val camera = legacyCamera ?: return
+        legacyCamera = null
+        runCatching { camera.setPreviewCallbackWithBuffer(null) }
+        runCatching { camera.stopPreview() }
+        runCatching { camera.release() }
+        runCatching { legacyTexture?.release() }
+        legacyTexture = null
     }
 
     private fun selectCamera(back: Boolean): String? {
@@ -285,5 +388,9 @@ class CameraStreamer(
         YuvImage(nv21, ImageFormat.NV21, width, height, null)
             .compressToJpeg(Rect(0, 0, width, height), quality, output)
         return output.toByteArray()
+    }
+
+    private companion object {
+        const val LEGACY_TEXTURE_NAME = 10
     }
 }
