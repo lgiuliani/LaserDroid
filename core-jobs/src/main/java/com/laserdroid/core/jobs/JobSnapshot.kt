@@ -28,15 +28,22 @@ data class JobSnapshot(
     /** Reason of ERROR / ABORTED / DISCONNECTED, or last notice. */
     val message: String? = null,
     val errorLine: Long? = null,
-    val errorCommand: String? = null
+    val errorCommand: String? = null,
+    /**
+     * ERROR that leaves the program resumable: the controller
+     * stopped answering ("ok" lost) without alarm nor reset.
+     */
+    val resumableError: Boolean = false
 ) {
 
     /**
-     * Interrupted by a disconnection after at least one line:
-     * the user must choose Resume, Restart or Cancel.
+     * Interrupted by a disconnection (or a lost acknowledgement)
+     * after at least one line: the user must choose Resume,
+     * Restart or Cancel.
      */
     val isRecoverable: Boolean
-        get() = state == JobState.DISCONNECTED &&
+        get() = (state == JobState.DISCONNECTED ||
+                (state == JobState.ERROR && resumableError)) &&
                 currentLine != null &&
                 commandsSent > 0 &&
                 analysis != null

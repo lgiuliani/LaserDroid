@@ -470,7 +470,7 @@ class JobManager(
      */
     fun cancelRecovery(): Boolean {
         val current = _snapshot.value
-        if (current.state != JobState.DISCONNECTED || source == null) {
+        if ((current.state != JobState.DISCONNECTED && !current.isRecoverable) || source == null) {
             return false
         }
         val analysis = current.analysis ?: return false
@@ -690,7 +690,8 @@ class JobManager(
                         bestEffort { activeController.stop() }
                         finish(
                             JobState.ERROR,
-                            "No response from controller at line ${result.lineNumber}"
+                            "No response from controller at line ${result.lineNumber}",
+                            resumable = true
                         )
                     }
                     StreamingFailure.Disconnected -> finish(
@@ -843,7 +844,7 @@ class JobManager(
         }
     }
 
-    private fun finish(state: JobState, message: String) {
+    private fun finish(state: JobState, message: String, resumable: Boolean = false) {
         _snapshot.update { current ->
             if (!current.state.isActive) {
                 // Already finished (first cause wins).
@@ -852,7 +853,8 @@ class JobManager(
                 current.copy(
                     state = state,
                     endedAtMillis = clock(),
-                    message = message
+                    message = message,
+                    resumableError = resumable
                 )
             }
         }

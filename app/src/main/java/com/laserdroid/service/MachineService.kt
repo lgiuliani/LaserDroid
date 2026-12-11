@@ -1330,7 +1330,8 @@ class MachineService : Service() {
         val state = jobSnapshot.value.state
         val reason = when {
             state.isActive -> "a job is running"
-            state == JobState.DISCONNECTED || state == JobState.RECOVERY_REQUIRED ->
+            state == JobState.DISCONNECTED || state == JobState.RECOVERY_REQUIRED ||
+                    jobSnapshot.value.isRecoverable ->
                 "the current job can still be restarted"
             else -> return true
         }
