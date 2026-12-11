@@ -48,7 +48,17 @@ import kotlin.time.Duration.Companion.milliseconds
  * Call [close] when the controller is discarded.
  */
 class GrblController(
-    private val transport: SerialTransport
+    private val transport: SerialTransport,
+    /**
+     * Streamed lines: GRBL reporting Idle for this long while an
+     * answer is still awaited means the "ok" was lost (GRBL has
+     * nothing left to run). The stream then fails with Timeout
+     * instead of waiting forever: status reports keep restarting
+     * the inactivity timeout, so without this a lost "ok" stalls
+     * the job silently. Longer than any realistic G4 dwell (GRBL
+     * reports Idle during a dwell).
+     */
+    private val stalledIdleMillis: Long = DEFAULT_STALLED_IDLE_MILLIS
 ) : CncController {
 
     companion object {
@@ -60,6 +70,8 @@ class GrblController(
         const val DEFAULT_COMMAND_TIMEOUT_MILLIS = 2_000L
 
         private const val RESPONSE_POLL_MILLIS = 50L
+
+        const val DEFAULT_STALLED_IDLE_MILLIS = 10_000L
     }
 
     /*
@@ -68,6 +80,10 @@ class GrblController(
      */
     @Volatile
     private var lastReceiveMillis = 0L
+
+    /* Since when status reports say Idle without interruption; 0: not Idle. */
+    @Volatile
+    private var idleSinceMillis = 0L
 
     private fun nowMillis(): Long = System.nanoTime() / 1_000_000L
 
@@ -562,6 +578,12 @@ class GrblController(
             }
         }
 
+        if (mapMachineState(status.state) == MachineState.Idle) {
+            if (idleSinceMillis == 0L) idleSinceMillis = nowMillis()
+        } else {
+            idleSinceMillis = 0L
+        }
+
         status.overrides?.let { values ->
             val feed = values.getOrNull(0)
             val rapid = values.getOrNull(1)
@@ -863,8 +885,14 @@ class GrblController(
                 if (transport.connectionState.value != ConnectionState.Connected) {
                     return CommandResult.Disconnected
                 }
+                val now = nowMillis()
                 val lastActivity = maxOf(startedAtMillis, lastReceiveMillis)
-                if (nowMillis() - lastActivity >= inactivityTimeoutMillis) {
+                if (now - lastActivity >= inactivityTimeoutMillis) {
+                    return CommandResult.Timeout
+                }
+                /* Lost "ok": GRBL idle while a streamed line is unanswered. */
+                val idleSince = idleSinceMillis
+                if (idleSince != 0L && now - maxOf(idleSince, startedAtMillis) >= stalledIdleMillis) {
                     return CommandResult.Timeout
                 }
             }
