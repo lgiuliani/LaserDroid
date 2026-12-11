@@ -146,6 +146,31 @@
             style="@style/LdLabel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:paddingTop="14dp"
+            android:text="@string/settings_web_page" />
+
+        <Switch
+            android:id="@+id/switchWebUpload"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:paddingStart="6dp"
+            android:text="@string/settings_web_upload"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="6dp"
+            android:paddingBottom="4dp"
+            android:text="@string/settings_web_upload_help"
+            android:textColor="@color/ld_text_secondary"
+            android:textSize="11sp" />
+
+        <TextView
+            style="@style/LdLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:paddingTop="10dp"
             android:text="@string/settings_shut_down_phone_after_cnc_disconnected_m" />
 

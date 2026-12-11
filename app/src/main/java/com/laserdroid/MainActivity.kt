@@ -187,6 +187,7 @@ class MainActivity : Activity() {
     private lateinit var remoteInfoText: TextView
     private lateinit var remoteBadgeText: TextView
     private lateinit var cameraSwitch: CompoundButton
+    private lateinit var webUploadSwitch: CompoundButton
     private lateinit var cameraFacingChips: ChoiceChipsView
     private lateinit var cameraQualityChips: ChoiceChipsView
     private lateinit var cameraFpsChips: ChoiceChipsView
@@ -395,6 +396,7 @@ class MainActivity : Activity() {
         remoteInfoText = findViewById(R.id.textRemoteInfo)
         remoteBadgeText = findViewById(R.id.textRemoteBadge)
         cameraSwitch = findViewById(R.id.switchCamera)
+        webUploadSwitch = findViewById(R.id.switchWebUpload)
         cameraFacingChips = findViewById(R.id.chipsCameraFacing)
         cameraQualityChips = findViewById(R.id.chipsCameraQuality)
         cameraFpsChips = findViewById(R.id.chipsCameraFps)
@@ -1930,6 +1932,11 @@ class MainActivity : Activity() {
                 applyIconOnly(checked)
             }
         }
+        webUploadSwitch.setOnCheckedChangeListener { _, checked ->
+            if (!displayingSettings) {
+                machineService?.updateSettings { it.copy(webUploadEnabled = checked) }
+            }
+        }
         soundsSwitch.setOnCheckedChangeListener { _, checked ->
             if (!displayingSettings) {
                 machineService?.updateSettings { it.copy(soundsEnabled = checked) }
@@ -2032,6 +2039,7 @@ class MainActivity : Activity() {
         remoteRelaySwitch.isChecked = settings.remoteRelay
         remotePauseSwitch.isChecked = settings.remotePauseOnLoss
         cameraSwitch.isChecked = settings.cameraEnabled
+        webUploadSwitch.isChecked = settings.webUploadEnabled
         cameraFacingChips.selectValue(if (settings.cameraBack) 0.0 else 1.0)
         cameraQualityChips.selectValue(if (settings.cameraHd) 1.0 else 0.0)
         cameraFpsChips.selectValue(settings.cameraFps.toDouble())
@@ -2235,7 +2243,7 @@ class MainActivity : Activity() {
         val port = status.port ?: MachineService.LIVE_PORT
         webAddressText.text = when {
             address == null -> "No Wi-Fi"
-            status.enabled -> "http://$address:$port"
+            status.enabled || status.webUpload -> "http://$address:$port"
             else -> "$address  (web page off)"
         }
     }
@@ -2243,7 +2251,7 @@ class MainActivity : Activity() {
     private fun renderCamera(service: MachineService, status: MachineService.CameraStatus) {
         renderWebAddress(service, status)
         cameraInfoText.text = buildString {
-            if (!status.enabled) {
+            if (!status.enabled && !status.webUpload) {
                 append("Camera off.")
                 return@buildString
             }
@@ -2257,9 +2265,14 @@ class MainActivity : Activity() {
             service.localIpAddresses().ifEmpty { listOf("(no Wi-Fi)") }.forEach { address ->
                 append("  http://$address:$port/?key=$key\n")
             }
-            append("\nViewers: ${status.viewers}")
-            append(if (status.running) "  · camera running" else "  · camera idle")
-            if (!status.permission) append("\nCamera permission missing.")
+            if (status.enabled) {
+                append("\nViewers: ${status.viewers}")
+                append(if (status.running) "  · camera running" else "  · camera idle")
+                if (!status.permission) append("\nCamera permission missing.")
+            } else {
+                append("\nCamera off.")
+            }
+            if (status.webUpload) append("\nG-code upload on: drop a .nc file on the page.")
         }
     }
 

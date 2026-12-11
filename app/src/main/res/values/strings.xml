@@ -70,6 +70,9 @@
     <string name="settings_check_machine_limits_130_131">Check machine limits ($130/$131)</string>
     <string name="settings_start_frame_and_center_are_refused_when">START, FRAME and CENTER are refused when the program, placed at the work origin, leaves the machine travel.</string>
     <string name="settings_phone">PHONE</string>
+    <string name="settings_web_page">WEB PAGE</string>
+    <string name="settings_web_upload">Send G-code files from a browser</string>
+    <string name="settings_web_upload_help">Drop a .nc / .gcode file on the web page (address and key in REMOTE). Stored in JOB menu, Received from remote, and loaded (READY), never started.</string>
     <string name="settings_start_laserdroid_when_the_phone_starts">Start LaserDroid when the phone starts</string>
     <string name="settings_kiosk_lock">Lock the phone on LaserDroid (dedicated mode)</string>
     <string name="settings_use_laserdroid_as_home_screen_kiosk">Use LaserDroid as home screen (kiosk)</string>

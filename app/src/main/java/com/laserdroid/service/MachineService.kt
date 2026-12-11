@@ -60,6 +60,8 @@ import com.laserdroid.core.remote.RemoteConfig
 import com.laserdroid.core.remote.RemoteManager
 import com.laserdroid.core.remote.RemoteStatus
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.text.SimpleDateFormat
@@ -103,6 +105,8 @@ class MachineService : Service() {
         private const val JOB_CHANNEL_ID = "laserdroid_job_end"
         private const val JOB_NOTIFICATION_ID = 1002
         private const val LIBRARY_DIRECTORY = "library"
+        /** Prefix of web uploads (JOB menu, Received from remote). */
+        private const val WEB_UPLOAD_PREFIX = "upload_"
         private const val LOG_DIRECTORY = "logs"
         private const val WAKE_LOCK_TAG = "LaserDroid:job"
         private const val REMOTE_WAKE_LOCK_TAG = "LaserDroid:remote-client"
@@ -223,6 +227,8 @@ class MachineService : Service() {
     /* Live camera. */
     data class CameraStatus(
         val enabled: Boolean = false,
+        /** G-code upload from the web page allowed. */
+        val webUpload: Boolean = false,
         val port: Int? = null,
         val viewers: Int = 0,
         val running: Boolean = false,
@@ -234,6 +240,8 @@ class MachineService : Service() {
     private lateinit var liveServer: LiveStreamServer
     private var cameraStopJob: Job? = null
     private var appliedCamera: CameraStreamer.Config? = null
+    /** Live camera enabled and promoted (foreground type camera). */
+    private var cameraApplied = false
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val _cameraStatus = MutableStateFlow(CameraStatus())
@@ -294,7 +302,10 @@ class MachineService : Service() {
             accessKey = { settings.value.cameraKey },
             scope = serviceScope,
             maxFps = { settings.value.cameraFps },
-            onViewersChanged = { count -> onCameraViewers(count) }
+            onViewersChanged = { count -> onCameraViewers(count) },
+            cameraEnabled = { settings.value.cameraEnabled },
+            uploadEnabled = { settings.value.webUploadEnabled },
+            upload = { name, body, length -> onWebUpload(name, body, length) }
         )
 
         observeSettings()
@@ -1261,6 +1272,45 @@ class MachineService : Service() {
         loadLibraryFile(target)
     }
 
+    /*
+     * G-code file sent from the web page: stored in the library as
+     * upload_<name> (JOB menu, Received from remote) and loaded
+     * (READY) when no job runs. Never started automatically.
+     */
+    private suspend fun onWebUpload(name: String, body: InputStream, length: Long): String? {
+        val directory = libraryDirectory
+        val target = File(directory, WEB_UPLOAD_PREFIX + sanitizeFileName(name).removePrefix(WEB_UPLOAD_PREFIX))
+        val temporary = File(directory, target.name + ".part")
+        val saved = withContext(Dispatchers.IO) {
+            runCatching {
+                temporary.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var remaining = length
+                    while (remaining > 0) {
+                        val read = body.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                        if (read < 0) throw IOException("Upload interrupted")
+                        output.write(buffer, 0, read)
+                        remaining -= read
+                    }
+                }
+                if (target.exists() && !target.delete()) throw IOException("Cannot replace ${target.name}")
+                if (!temporary.renameTo(target)) throw IOException("Cannot save ${target.name}")
+            }.onFailure { temporary.delete() }
+        }
+        saved.exceptionOrNull()?.let { exception ->
+            logBook.error("Web upload failed: ${exception.message}")
+            return exception.message ?: "Cannot save the file"
+        }
+        soundPlayer.play(SoundPlayer.Sound.RECEIVED)
+        logBook.info("Web upload saved: ${target.name} ($length bytes)")
+        if (jobSnapshot.value.state.isActive) {
+            logBook.warning("A job is running: ${target.name} kept in the library.")
+            return null
+        }
+        loadLibraryFile(target)
+        return null
+    }
+
     /** IPv4 addresses of this phone (Wi-Fi, hotspot). */
     fun localIpAddresses(): List<String> {
         return runCatching {
@@ -1294,14 +1344,25 @@ class MachineService : Service() {
         exposure = value.cameraExposure
     )
 
+    /*
+     * The web page server runs for the live camera and / or the
+     * G-code web upload (same port, same access key).
+     */
     private fun applyCameraSettings(value: AppSettings) {
-        if (!value.cameraEnabled) {
+        if (!value.cameraEnabled && cameraApplied) {
+            cameraApplied = false
+            cameraStopJob?.cancel()
+            cameraStopJob = null
+            cameraStreamer.stop()
+            appliedCamera = null
+            startForegroundWithTypes(camera = false)
+            logBook.info("Live camera off.")
+        }
+
+        if (!value.cameraEnabled && !value.webUploadEnabled) {
             if (liveServer.state.value !is ServerState.Stopped) {
                 liveServer.stop()
-                cameraStreamer.stop()
-                appliedCamera = null
-                startForegroundWithTypes(camera = false)
-                logBook.info("Live camera off.")
+                logBook.info("Web page off.")
             }
             _cameraStatus.value = CameraStatus(permission = cameraStreamer.hasPermission())
             return
@@ -1313,14 +1374,18 @@ class MachineService : Service() {
             return
         }
 
-        if (liveServer.state.value is ServerState.Stopped) {
+        if (value.cameraEnabled && !cameraApplied) {
+            cameraApplied = true
             refreshCameraForeground()
+        }
+
+        if (liveServer.state.value is ServerState.Stopped) {
             liveServer.start()
             val state = liveServer.state.value
             if (state is ServerState.Failed) {
-                logBook.error("Live camera server: ${state.message}")
+                logBook.error("Web page server: ${state.message}")
             } else {
-                logBook.info("Live camera on port $LIVE_PORT.")
+                logBook.info("Web page on port $LIVE_PORT.")
             }
         }
 
@@ -1363,6 +1428,7 @@ class MachineService : Service() {
         val state = liveServer.state.value
         _cameraStatus.value = CameraStatus(
             enabled = settings.value.cameraEnabled,
+            webUpload = settings.value.webUploadEnabled,
             port = (state as? ServerState.Listening)?.port,
             viewers = liveServer.viewerCount,
             running = cameraStreamer.isRunning,
@@ -1452,6 +1518,8 @@ class MachineService : Service() {
             append(",\"remainingMs\":").append(job.remainingMillis(now)?.toString() ?: "null")
             append(",\"laserOff\":").append(job.laserOff)
             append(",\"rotation\":").append(settings.value.cameraRotation)
+            append(",\"camera\":").append(settings.value.cameraEnabled)
+            append(",\"upload\":").append(settings.value.webUploadEnabled)
             append(",\"line\":").append(job.currentLine?.toString() ?: "null")
             append(",\"previewId\":").append(
                 LiveStreamServer.jsonString(job.analysis?.let { previewIdOf(it) })

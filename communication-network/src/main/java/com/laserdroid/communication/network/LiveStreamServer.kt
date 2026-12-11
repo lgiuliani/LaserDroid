@@ -44,6 +44,8 @@ interface FrameProvider {
  * - GET /preview     JSON job preview (see [PreviewJson]).
  * - POST /control?action=pause|stop   Feed hold / stop only:
  *                    resuming or starting stays on the phone.
+ * - POST /upload?name=file.nc   Raw file body (G-code), when
+ *                    [uploadEnabled]. Stored by [upload].
  * - GET /logout      Forgets the key cookie.
  *
  * The access key is given once (?key=... or the entry page), then kept
@@ -68,6 +70,17 @@ class LiveStreamServer(
     private val maxFps: () -> Int = { 10 },
     /** Called when the number of video viewers changes. */
     private val onViewersChanged: (Int) -> Unit = {},
+    /** false: /stream and /snapshot.jpg are refused (web page used for upload only). */
+    private val cameraEnabled: () -> Boolean = { true },
+    /** Web upload of G-code files allowed. */
+    private val uploadEnabled: () -> Boolean = { false },
+    private val maxUploadBytes: Long = DEFAULT_MAX_UPLOAD_BYTES,
+    /**
+     * Stores an uploaded file (sanitized by the callee): reads exactly
+     * the given number of bytes from the stream. Returns null on success
+     * or an error message.
+     */
+    private val upload: suspend (name: String, body: InputStream, length: Long) -> String? = { _, _, _ -> "Not supported" },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
 
@@ -153,8 +166,8 @@ class LiveStreamServer(
             val output = socket.getOutputStream()
             val request = withContext(ioDispatcher) { parseRequest(input) } ?: return
             // Long-lived MJPEG responses must not time out on reads.
-            socket.soTimeout = 0
-            handle(request, output)
+            socket.soTimeout = if (request.path == "/stream") 0 else 30_000
+            handle(request, input, output)
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
@@ -187,7 +200,7 @@ class LiveStreamServer(
         return Access.WRONG
     }
 
-    private suspend fun handle(request: Request, output: OutputStream) {
+    private suspend fun handle(request: Request, input: InputStream, output: OutputStream) {
         if (request.path == "/logout") {
             respond(
                 output, 303, "text/plain", ByteArray(0),
@@ -216,12 +229,13 @@ class LiveStreamServer(
             }
         }
         if (request.method == "POST") {
-            if (request.path != "/control") {
-                respond(output, 404, "text/plain", "Not found".toByteArray())
-            } else if (!sameOrigin(request)) {
-                respond(output, 403, "text/plain", "Forbidden origin".toByteArray())
-            } else {
-                handleControl(request, output)
+            when {
+                request.path != "/control" && request.path != "/upload" ->
+                    respond(output, 404, "text/plain", "Not found".toByteArray())
+                !sameOrigin(request) ->
+                    respond(output, 403, "text/plain", "Forbidden origin".toByteArray())
+                request.path == "/upload" -> handleUpload(request, input, output)
+                else -> handleControl(request, output)
             }
             return
         }
@@ -247,14 +261,16 @@ class LiveStreamServer(
                 }
             }
             "/snapshot.jpg" -> {
-                val frame = frames.latestFrame()
+                val frame = if (cameraEnabled()) frames.latestFrame() else null
                 if (frame == null) {
                     respond(output, 503, "text/plain", "No frame yet".toByteArray())
                 } else {
                     respond(output, 200, "image/jpeg", frame)
                 }
             }
-            "/stream" -> stream(output)
+            "/stream" ->
+                if (cameraEnabled()) stream(output)
+                else respond(output, 503, "text/plain", "Camera off".toByteArray())
             else -> respond(output, 404, "text/plain", "Not found".toByteArray())
         }
     }
@@ -283,6 +299,32 @@ class LiveStreamServer(
         }
         val body = if (error == null) "{\"ok\":true}" else "{\"ok\":false,\"error\":${jsonString(error)}}"
         respond(output, if (error == null) 200 else 409, "application/json; charset=utf-8", body.toByteArray(Charsets.UTF_8))
+    }
+
+    private suspend fun handleUpload(request: Request, input: InputStream, output: OutputStream) {
+        suspend fun fail(code: Int, message: String) = respond(
+            output, code, "application/json; charset=utf-8",
+            "{\"ok\":false,\"error\":${jsonString(message)}}".toByteArray(Charsets.UTF_8)
+        )
+        if (!uploadEnabled()) return fail(403, "Upload disabled on the phone (SETTINGS)")
+        val name = request.query["name"]?.trim().orEmpty()
+        val extension = name.substringAfterLast('.', "").lowercase()
+        if (name.isEmpty() || extension !in UPLOAD_EXTENSIONS) {
+            return fail(400, "Only G-code files: " + UPLOAD_EXTENSIONS.joinToString(", ") { ".$it" })
+        }
+        val length = request.headers["content-length"]?.toLongOrNull()
+            ?: return fail(411, "Content-Length required")
+        if (length <= 0L) return fail(400, "Empty file")
+        if (length > maxUploadBytes) return fail(413, "File too large (max ${maxUploadBytes / 1_048_576} MB)")
+        val error = try {
+            upload(name, input, length)
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            exception.message ?: "Upload failed"
+        }
+        if (error != null) return fail(409, error)
+        respond(output, 200, "application/json; charset=utf-8", "{\"ok\":true}".toByteArray())
     }
 
     private suspend fun stream(output: OutputStream) {
@@ -338,6 +380,8 @@ class LiveStreamServer(
             404 -> "Not Found"
             405 -> "Method Not Allowed"
             409 -> "Conflict"
+            411 -> "Length Required"
+            413 -> "Payload Too Large"
             429 -> "Too Many Requests"
             else -> "Service Unavailable"
         }
@@ -366,6 +410,8 @@ class LiveStreamServer(
         private const val MAX_FAILURES = 10
         private const val FAILURE_WINDOW_MILLIS = 60_000L
         const val LOCKOUT_MILLIS = 60_000L
+        const val DEFAULT_MAX_UPLOAD_BYTES = 64L * 1_048_576
+        val UPLOAD_EXTENSIONS = setOf("nc", "gcode", "gc", "ngc", "g", "tap", "cnc", "txt")
 
         /** Parses "GET /path?a=1 HTTP/1.1" and the headers (a body is ignored). */
         fun parseRequest(input: InputStream): Request? {
