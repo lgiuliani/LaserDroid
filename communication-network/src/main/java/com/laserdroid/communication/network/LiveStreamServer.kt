@@ -42,6 +42,7 @@ interface FrameProvider {
  * - GET /snapshot.jpg
  * - GET /status      JSON (machine and job).
  * - GET /preview     JSON job preview (see [PreviewJson]).
+ * - GET /preview.bin Binary job preview, full detail ([PreviewJson.encodeBinary]).
  * - POST /control?action=pause|stop   Feed hold / stop only:
  *                    resuming or starting stays on the phone.
  * - POST /upload?name=file.nc   Raw file body (G-code), when
@@ -60,6 +61,8 @@ class LiveStreamServer(
     private val page: () -> String,
     /** JSON of the current job preview, null when no job is loaded. */
     private val preview: () -> String? = { null },
+    /** Binary job preview, null when no job is loaded. */
+    private val previewBinary: () -> ByteArray? = { null },
     /** Executes "pause" or "stop"; returns null on success or an error message. */
     private val control: suspend (String) -> String? = { "Not supported" },
     private val loginPage: (wrongKey: Boolean) -> String = LiveStreamPage::login,
@@ -258,6 +261,14 @@ class LiveStreamServer(
                     respond(output, 404, "text/plain", "No job".toByteArray())
                 } else {
                     respond(output, 200, "application/json; charset=utf-8", json.toByteArray(Charsets.UTF_8))
+                }
+            }
+            "/preview.bin" -> {
+                val bytes = previewBinary()
+                if (bytes == null) {
+                    respond(output, 404, "text/plain", "No job".toByteArray())
+                } else {
+                    respond(output, 200, "application/octet-stream", bytes)
                 }
             }
             "/snapshot.jpg" -> {

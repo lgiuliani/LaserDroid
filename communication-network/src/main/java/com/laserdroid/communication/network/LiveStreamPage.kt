@@ -158,10 +158,20 @@ object LiveStreamPage {
   function loadPreview(id) {
     if (loadingId === id) return;
     loadingId = id;
-    fetch(url('preview')).then(function (r) { return r.ok ? r.json() : null; }).then(function (p) {
+    // Binary preview: every segment, as on the phone.
+    fetch(url('preview.bin')).then(function (r) { return r.ok ? r.arrayBuffer() : null; }).then(function (buf) {
       loadingId = null;
+      var p = null;
+      if (buf && buf.byteLength >= 20) {
+        var n = new DataView(buf).getInt32(0, true);
+        var b = Array.prototype.slice.call(new Float32Array(buf, 4, 4));
+        p = { n: n, b: isNaN(b[0]) ? null : b,
+              s: new Float32Array(buf, 20, n * 4),
+              l: new Int32Array(buf, 20 + n * 16, n),
+              t: new Uint8Array(buf, 20 + n * 20, n) };
+      }
       preview = p;
-      previewId = p ? p.id : null;
+      previewId = p ? id : null;
       draw();
     }).catch(function () { loadingId = null; });
   }
@@ -169,6 +179,7 @@ object LiveStreamPage {
   function bounds(p) {
     if (p.b) return p.b;
     var s = p.s, b = [Infinity, Infinity, -Infinity, -Infinity];
+    if (!p.n) return [0, 0, 1, 1];
     for (var i = 0; i < s.length; i += 2) {
       b[0] = Math.min(b[0], s[i]); b[2] = Math.max(b[2], s[i]);
       b[1] = Math.min(b[1], s[i + 1]); b[3] = Math.max(b[3], s[i + 1]);
@@ -198,22 +209,23 @@ object LiveStreamPage {
     var line = last && last.line != null ? last.line : -1;
     var s = preview.s, t = preview.t, l = preview.l;
     g.lineWidth = 1;
-    // One path per (type, executed) group: at most six strokes.
-    for (var type = 0; type < 3; type++) {
-      for (var done = 0; done < 2; done++) {
-        g.beginPath();
-        var any = false;
-        for (var i = 0; i < preview.n; i++) {
-          if (t.charCodeAt(i) - 48 !== type) continue;
-          if ((l[i] <= line ? 1 : 0) !== done) continue;
-          g.moveTo(px(s[i * 4]), py(s[i * 4 + 1]));
-          g.lineTo(px(s[i * 4 + 2]), py(s[i * 4 + 3]));
-          any = true;
-        }
-        if (!any) continue;
-        g.strokeStyle = done && type !== 0 ? DONE : COLORS[type];
-        g.stroke();
-      }
+    // One path per (type, executed) group, built in a single pass: six strokes.
+    var paths = [], used = [];
+    for (var k = 0; k < 6; k++) { paths.push(new Path2D()); used.push(false); }
+    for (var i = 0; i < preview.n; i++) {
+      var type = t[i];
+      if (type > 2) type = 2;
+      var group = type * 2 + (l[i] <= line ? 1 : 0);
+      var path = paths[group];
+      path.moveTo(px(s[i * 4]), py(s[i * 4 + 1]));
+      path.lineTo(px(s[i * 4 + 2]), py(s[i * 4 + 3]));
+      used[group] = true;
+    }
+    for (var k2 = 0; k2 < 6; k2++) {
+      if (!used[k2]) continue;
+      var tp = k2 >> 1, done = k2 & 1;
+      g.strokeStyle = done && tp !== 0 ? DONE : COLORS[tp];
+      g.stroke(paths[k2]);
     }
     if (last && last.x != null) {
       var hx = px(last.x), hy = py(last.y);

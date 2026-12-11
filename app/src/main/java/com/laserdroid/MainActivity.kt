@@ -133,8 +133,6 @@ class MainActivity : Activity() {
 
         private val ALARM_PATTERN = Regex("ALARM:(\\d+)")
 
-        /* Library files received from a PC (LaserGRBL now, web upload later). */
-        private val RECEIVED_PREFIXES = listOf("lasergrbl_", "upload_")
 
         /*
          * Sculpfun S10: CH340, VID 0x1A86 (6790) / PID 0x7523 (29987).
@@ -1593,7 +1591,7 @@ class MainActivity : Activity() {
     private fun showJobMenu(anchor: View) {
         val service = machineService
         val files = service?.libraryFiles().orEmpty()
-        val received = files.filter { file -> RECEIVED_PREFIXES.any { file.name.startsWith(it) } }
+        val received = service?.receivedFiles().orEmpty()
         val recent = files.sortedByDescending { it.lastModified() }.take(MAX_RECENT_FILES)
 
         val popup = PopupMenu(this, anchor)
