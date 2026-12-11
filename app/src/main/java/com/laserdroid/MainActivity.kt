@@ -2016,10 +2016,18 @@ class MainActivity : Activity() {
         val service = machineService
         val kiosk = isKioskMode()
         val title = if (kiosk) "Shut down the phone" else "Quit LaserDroid"
-        if (service != null && (service.jobSnapshot.value.state.isActive || service.isFraming)) {
+        val busy = service != null && (
+                service.jobSnapshot.value.state.isActive || service.isFraming ||
+                        service.snapshot.value.machineState.let {
+                            it == MachineState.Running || it == MachineState.Jog || it == MachineState.Hold
+                        } ||
+                        service.remoteStatus.value.let {
+                            it.mode == RemoteMode.BRIDGE && it.clientAddress != null
+                        })
+        if (busy) {
             AlertDialog.Builder(this)
                 .setTitle(title)
-                .setMessage("A job is running. Stop it first.")
+                .setMessage("The machine is busy (job, motion or PC bridge). Stop it first.")
                 .setPositiveButton("OK", null)
                 .show()
             return
