@@ -1265,10 +1265,7 @@ class MachineService : Service() {
         soundPlayer.play(SoundPlayer.Sound.RECEIVED)
         logBook.info("LaserGRBL program saved: $name (${program.lines} lines)")
 
-        if (jobSnapshot.value.state.isActive) {
-            logBook.warning("A job is running: $name kept in the library.")
-            return
-        }
+        if (!canAutoLoadReceived(name)) return
         loadLibraryFile(target)
     }
 
@@ -1279,7 +1276,15 @@ class MachineService : Service() {
      */
     private suspend fun onWebUpload(name: String, body: InputStream, length: Long): String? {
         val directory = libraryDirectory
-        val target = File(directory, WEB_UPLOAD_PREFIX + sanitizeFileName(name).removePrefix(WEB_UPLOAD_PREFIX))
+        var target = File(directory, WEB_UPLOAD_PREFIX + sanitizeFileName(name).removePrefix(WEB_UPLOAD_PREFIX))
+        val loaded = jobSnapshot.value.takeIf { it.state != JobState.EMPTY }?.name
+        if (target.name == loaded) {
+            // Never overwrite the file of the loaded job (restart / recovery).
+            val stamp = SimpleDateFormat("HHmmss", Locale.US).format(Date())
+            val base = target.name.substringBeforeLast('.')
+            val extension = target.name.substringAfterLast('.', "")
+            target = File(directory, "${base}_$stamp" + if (extension.isEmpty()) "" else ".$extension")
+        }
         val temporary = File(directory, target.name + ".part")
         val saved = withContext(Dispatchers.IO) {
             runCatching {
@@ -1303,12 +1308,24 @@ class MachineService : Service() {
         }
         soundPlayer.play(SoundPlayer.Sound.RECEIVED)
         logBook.info("Web upload saved: ${target.name} ($length bytes)")
-        if (jobSnapshot.value.state.isActive) {
-            logBook.warning("A job is running: ${target.name} kept in the library.")
-            return null
-        }
-        loadLibraryFile(target)
+        if (canAutoLoadReceived(target.name)) loadLibraryFile(target)
         return null
+    }
+
+    /*
+     * A received program is loaded only when it cannot replace a job
+     * still running or restartable after a lost connection.
+     */
+    private fun canAutoLoadReceived(name: String): Boolean {
+        val state = jobSnapshot.value.state
+        val reason = when {
+            state.isActive -> "a job is running"
+            state == JobState.DISCONNECTED || state == JobState.RECOVERY_REQUIRED ->
+                "the current job can still be restarted"
+            else -> return true
+        }
+        logBook.warning("$name kept in the library: $reason.")
+        return false
     }
 
     /** IPv4 addresses of this phone (Wi-Fi, hotspot). */
