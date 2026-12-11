@@ -81,6 +81,13 @@ object LiveStreamPage {
   #pause { background: #ffb300; }
   #stop { background: #e53935; color: #fff; }
   #offline, #notice { color: #e53935; }
+  #sendBtn { display: none; min-width: 0; padding: 6px 12px; font-size: .95em; background: #ff7a1a; }
+  #uploadInfo { font-size: .9em; }
+  #uploadInfo.ok { color: #43a047; }
+  #uploadInfo.err { color: #e53935; }
+  #drop { display: none; position: fixed; inset: 0; z-index: 10; align-items: center; justify-content: center;
+          background: rgba(16, 18, 20, .85); border: 4px dashed #ff7a1a; font-size: 1.6em; font-weight: bold; }
+  #drop.on { display: flex; }
 </style>
 </head>
 <body>
@@ -90,6 +97,9 @@ object LiveStreamPage {
   <span id="job" class="muted">No job</span>
   <span id="offline" style="display:none">connection lost</span>
   <span class="grow"></span>
+  <span id="uploadInfo"></span>
+  <button id="sendBtn" title="Send a G-code file to the phone (or drop it on the page)">SEND G-CODE</button>
+  <input id="fileInput" type="file" accept=".nc,.gcode,.gc,.ngc,.g,.tap,.cnc,.txt" multiple style="display:none">
   <a href="logout">forget key</a>
 </header>
 <main>
@@ -105,6 +115,7 @@ object LiveStreamPage {
     <span id="notice"></span>
   </div>
 </footer>
+<div id="drop">Drop the G-code file to send it to LaserDroid</div>
 <script>
   // Key given in the URL: the server stored it in a cookie, hide it.
   var query = location.search;
@@ -115,9 +126,16 @@ object LiveStreamPage {
   var videoPane = document.getElementById('videoPane');
   var rotation = 0;
   function startVideo() { video.src = url('stream') + (query ? '&' : '?') + 't=' + Date.now(); }
-  video.onerror = function () { setTimeout(startVideo, 2000); };
+  var cameraOn = null;
+  video.onerror = function () { if (cameraOn !== false) setTimeout(startVideo, 2000); };
   video.onload = fitVideo;
   startVideo();
+  function setCamera(on) {
+    if (on === cameraOn) return;
+    cameraOn = on;
+    videoPane.style.display = on ? 'flex' : 'none';
+    if (on) startVideo(); else video.removeAttribute('src');
+  }
 
   function fitVideo() {
     var w = video.naturalWidth, h = video.naturalHeight;
@@ -140,10 +158,20 @@ object LiveStreamPage {
   function loadPreview(id) {
     if (loadingId === id) return;
     loadingId = id;
-    fetch(url('preview')).then(function (r) { return r.ok ? r.json() : null; }).then(function (p) {
+    // Binary preview: every segment, as on the phone.
+    fetch(url('preview.bin')).then(function (r) { return r.ok ? r.arrayBuffer() : null; }).then(function (buf) {
       loadingId = null;
+      var p = null;
+      if (buf && buf.byteLength >= 20) {
+        var n = new DataView(buf).getInt32(0, true);
+        var b = Array.prototype.slice.call(new Float32Array(buf, 4, 4));
+        p = { n: n, b: isNaN(b[0]) ? null : b,
+              s: new Float32Array(buf, 20, n * 4),
+              l: new Int32Array(buf, 20 + n * 16, n),
+              t: new Uint8Array(buf, 20 + n * 20, n) };
+      }
       preview = p;
-      previewId = p ? p.id : null;
+      previewId = p ? id : null;
       draw();
     }).catch(function () { loadingId = null; });
   }
@@ -151,6 +179,7 @@ object LiveStreamPage {
   function bounds(p) {
     if (p.b) return p.b;
     var s = p.s, b = [Infinity, Infinity, -Infinity, -Infinity];
+    if (!p.n) return [0, 0, 1, 1];
     for (var i = 0; i < s.length; i += 2) {
       b[0] = Math.min(b[0], s[i]); b[2] = Math.max(b[2], s[i]);
       b[1] = Math.min(b[1], s[i + 1]); b[3] = Math.max(b[3], s[i + 1]);
@@ -180,22 +209,23 @@ object LiveStreamPage {
     var line = last && last.line != null ? last.line : -1;
     var s = preview.s, t = preview.t, l = preview.l;
     g.lineWidth = 1;
-    // One path per (type, executed) group: at most six strokes.
-    for (var type = 0; type < 3; type++) {
-      for (var done = 0; done < 2; done++) {
-        g.beginPath();
-        var any = false;
-        for (var i = 0; i < preview.n; i++) {
-          if (t.charCodeAt(i) - 48 !== type) continue;
-          if ((l[i] <= line ? 1 : 0) !== done) continue;
-          g.moveTo(px(s[i * 4]), py(s[i * 4 + 1]));
-          g.lineTo(px(s[i * 4 + 2]), py(s[i * 4 + 3]));
-          any = true;
-        }
-        if (!any) continue;
-        g.strokeStyle = done && type !== 0 ? DONE : COLORS[type];
-        g.stroke();
-      }
+    // One path per (type, executed) group, built in a single pass: six strokes.
+    var paths = [], used = [];
+    for (var k = 0; k < 6; k++) { paths.push(new Path2D()); used.push(false); }
+    for (var i = 0; i < preview.n; i++) {
+      var type = t[i];
+      if (type > 2) type = 2;
+      var group = type * 2 + (l[i] <= line ? 1 : 0);
+      var path = paths[group];
+      path.moveTo(px(s[i * 4]), py(s[i * 4 + 1]));
+      path.lineTo(px(s[i * 4 + 2]), py(s[i * 4 + 3]));
+      used[group] = true;
+    }
+    for (var k2 = 0; k2 < 6; k2++) {
+      if (!used[k2]) continue;
+      var tp = k2 >> 1, done = k2 & 1;
+      g.strokeStyle = done && tp !== 0 ? DONE : COLORS[tp];
+      g.stroke(paths[k2]);
     }
     if (last && last.x != null) {
       var hx = px(last.x), hy = py(last.y);
@@ -237,6 +267,8 @@ object LiveStreamPage {
       document.getElementById('pause').disabled = !s.canPause;
       document.getElementById('stop').disabled = !s.canStop;
       if ((s.rotation || 0) !== rotation) { rotation = s.rotation || 0; fitVideo(); }
+      setCamera(s.camera !== false);
+      setUpload(!!s.upload);
       if (s.previewId == null) { preview = null; previewId = null; }
       else if (s.previewId !== previewId) loadPreview(s.previewId);
       draw();
@@ -256,6 +288,65 @@ object LiveStreamPage {
       .then(function (res) { notice.textContent = res.ok ? '' : res.error; refresh(); })
       .catch(function () { notice.textContent = 'Command failed'; });
   }
+  // ---------- G-code upload (option in SETTINGS on the phone) ----------
+  var uploadOn = false, sending = false, dragDepth = 0;
+  var sendBtn = document.getElementById('sendBtn');
+  var fileInput = document.getElementById('fileInput');
+  var uploadInfo = document.getElementById('uploadInfo');
+  var drop = document.getElementById('drop');
+  function setUpload(on) {
+    uploadOn = on;
+    sendBtn.style.display = on ? 'inline-block' : 'none';
+  }
+  function info(text, kind) { uploadInfo.textContent = text; uploadInfo.className = kind || ''; }
+  function sendFiles(files) {
+    if (!uploadOn) { info('Upload disabled on the phone', 'err'); return; }
+    if (sending || !files.length) return;
+    sending = true;
+    sendBtn.disabled = true;
+    var list = Array.prototype.slice.call(files), done = 0;
+    (function next() {
+      if (!list.length) {
+        sending = false;
+        sendBtn.disabled = false;
+        if (done) refresh();
+        return;
+      }
+      var file = list.shift();
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', url('upload') + (query ? '&' : '?') + 'name=' + encodeURIComponent(file.name));
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = function (e) {
+        if (e.lengthComputable) info(file.name + '  ' + Math.round(100 * e.loaded / e.total) + ' %');
+      };
+      xhr.onload = function () {
+        var res = null;
+        try { res = JSON.parse(xhr.responseText); } catch (e) { }
+        if (xhr.status === 200 && res && res.ok) { done++; info(file.name + ' sent ✓', 'ok'); }
+        else info(file.name + ': ' + (res && res.error ? res.error : 'error ' + xhr.status), 'err');
+        next();
+      };
+      xhr.onerror = function () { info(file.name + ': send failed', 'err'); next(); };
+      info(file.name + '  0 %');
+      xhr.send(file);
+    })();
+  }
+  sendBtn.onclick = function () { fileInput.click(); };
+  fileInput.onchange = function () { sendFiles(fileInput.files); fileInput.value = ''; };
+  function hasFiles(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0; }
+  document.addEventListener('dragenter', function (e) {
+    if (!uploadOn || !hasFiles(e)) return;
+    e.preventDefault(); dragDepth++; drop.className = 'on';
+  });
+  document.addEventListener('dragover', function (e) { if (uploadOn && hasFiles(e)) e.preventDefault(); });
+  document.addEventListener('dragleave', function () {
+    if (dragDepth > 0 && --dragDepth === 0) drop.className = '';
+  });
+  document.addEventListener('drop', function (e) {
+    e.preventDefault(); dragDepth = 0; drop.className = '';
+    if (e.dataTransfer && e.dataTransfer.files.length) sendFiles(e.dataTransfer.files);
+  });
+
   document.getElementById('pause').onclick = function () { command('pause'); };
   document.getElementById('stop').onclick = function () {
     if (confirm('Stop the job? Restarting is only possible on the phone.')) command('stop');

@@ -60,6 +60,8 @@ import com.laserdroid.core.remote.RemoteConfig
 import com.laserdroid.core.remote.RemoteManager
 import com.laserdroid.core.remote.RemoteStatus
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.text.SimpleDateFormat
@@ -103,6 +105,10 @@ class MachineService : Service() {
         private const val JOB_CHANNEL_ID = "laserdroid_job_end"
         private const val JOB_NOTIFICATION_ID = 1002
         private const val LIBRARY_DIRECTORY = "library"
+        /** Names of library files received from the web page (JOB menu, Received from remote). */
+        private const val RECEIVED_NAMES_FILE = "received_names.txt"
+        /** Programs captured from LaserGRBL. */
+        private const val LASERGRBL_PREFIX = "lasergrbl_"
         private const val LOG_DIRECTORY = "logs"
         private const val WAKE_LOCK_TAG = "LaserDroid:job"
         private const val REMOTE_WAKE_LOCK_TAG = "LaserDroid:remote-client"
@@ -223,6 +229,8 @@ class MachineService : Service() {
     /* Live camera. */
     data class CameraStatus(
         val enabled: Boolean = false,
+        /** G-code upload from the web page allowed. */
+        val webUpload: Boolean = false,
         val port: Int? = null,
         val viewers: Int = 0,
         val running: Boolean = false,
@@ -234,6 +242,8 @@ class MachineService : Service() {
     private lateinit var liveServer: LiveStreamServer
     private var cameraStopJob: Job? = null
     private var appliedCamera: CameraStreamer.Config? = null
+    /** Live camera enabled and promoted (foreground type camera). */
+    private var cameraApplied = false
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val _cameraStatus = MutableStateFlow(CameraStatus())
@@ -290,11 +300,15 @@ class MachineService : Service() {
             statusJson = { buildStatusJson() },
             page = { LiveStreamPage.HTML },
             preview = { buildPreviewJson() },
+            previewBinary = { buildPreviewBinary() },
             control = { action -> webControl(action) },
             accessKey = { settings.value.cameraKey },
             scope = serviceScope,
             maxFps = { settings.value.cameraFps },
-            onViewersChanged = { count -> onCameraViewers(count) }
+            onViewersChanged = { count -> onCameraViewers(count) },
+            cameraEnabled = { settings.value.cameraEnabled },
+            uploadEnabled = { settings.value.webUploadEnabled },
+            upload = { name, body, length -> onWebUpload(name, body, length) }
         )
 
         observeSettings()
@@ -1240,7 +1254,7 @@ class MachineService : Service() {
      * loaded (READY). Never started automatically.
      */
     private suspend fun onRemoteProgram(program: CapturedProgram) {
-        val name = "lasergrbl_" +
+        val name = LASERGRBL_PREFIX +
                 SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".nc"
         val target = File(libraryDirectory, name)
         val moved = withContext(Dispatchers.IO) {
@@ -1254,11 +1268,68 @@ class MachineService : Service() {
         soundPlayer.play(SoundPlayer.Sound.RECEIVED)
         logBook.info("LaserGRBL program saved: $name (${program.lines} lines)")
 
-        if (jobSnapshot.value.state.isActive) {
-            logBook.warning("A job is running: $name kept in the library.")
-            return
-        }
+        if (!canAutoLoadReceived(name)) return
         loadLibraryFile(target)
+    }
+
+    /*
+     * G-code file sent from the web page: stored in the library under
+     * its own name (JOB menu, Received from remote) and loaded (READY)
+     * when no job runs. Never started automatically.
+     */
+    private suspend fun onWebUpload(name: String, body: InputStream, length: Long): String? {
+        val directory = libraryDirectory
+        var target = File(directory, sanitizeFileName(name))
+        val loaded = jobSnapshot.value.takeIf { it.state != JobState.EMPTY }?.name
+        if (target.name == loaded) {
+            // Never overwrite the file of the loaded job (restart / recovery).
+            val stamp = SimpleDateFormat("HHmmss", Locale.US).format(Date())
+            val base = target.name.substringBeforeLast('.')
+            val extension = target.name.substringAfterLast('.', "")
+            target = File(directory, "${base}_$stamp" + if (extension.isEmpty()) "" else ".$extension")
+        }
+        val temporary = File(directory, target.name + ".part")
+        val saved = withContext(Dispatchers.IO) {
+            runCatching {
+                temporary.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var remaining = length
+                    while (remaining > 0) {
+                        val read = body.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                        if (read < 0) throw IOException("Upload interrupted")
+                        output.write(buffer, 0, read)
+                        remaining -= read
+                    }
+                }
+                if (target.exists() && !target.delete()) throw IOException("Cannot replace ${target.name}")
+                if (!temporary.renameTo(target)) throw IOException("Cannot save ${target.name}")
+            }.onFailure { temporary.delete() }
+        }
+        saved.exceptionOrNull()?.let { exception ->
+            logBook.error("Web upload failed: ${exception.message}")
+            return exception.message ?: "Cannot save the file"
+        }
+        markReceived(target.name, received = true)
+        soundPlayer.play(SoundPlayer.Sound.RECEIVED)
+        logBook.info("Web upload saved: ${target.name} ($length bytes)")
+        if (canAutoLoadReceived(target.name)) loadLibraryFile(target)
+        return null
+    }
+
+    /*
+     * A received program is loaded only when it cannot replace a job
+     * still running or restartable after a lost connection.
+     */
+    private fun canAutoLoadReceived(name: String): Boolean {
+        val state = jobSnapshot.value.state
+        val reason = when {
+            state.isActive -> "a job is running"
+            state == JobState.DISCONNECTED || state == JobState.RECOVERY_REQUIRED ->
+                "the current job can still be restarted"
+            else -> return true
+        }
+        logBook.warning("$name kept in the library: $reason.")
+        return false
     }
 
     /** IPv4 addresses of this phone (Wi-Fi, hotspot). */
@@ -1294,14 +1365,25 @@ class MachineService : Service() {
         exposure = value.cameraExposure
     )
 
+    /*
+     * The web page server runs for the live camera and / or the
+     * G-code web upload (same port, same access key).
+     */
     private fun applyCameraSettings(value: AppSettings) {
-        if (!value.cameraEnabled) {
+        if (!value.cameraEnabled && cameraApplied) {
+            cameraApplied = false
+            cameraStopJob?.cancel()
+            cameraStopJob = null
+            cameraStreamer.stop()
+            appliedCamera = null
+            startForegroundWithTypes(camera = false)
+            logBook.info("Live camera off.")
+        }
+
+        if (!value.cameraEnabled && !value.webUploadEnabled) {
             if (liveServer.state.value !is ServerState.Stopped) {
                 liveServer.stop()
-                cameraStreamer.stop()
-                appliedCamera = null
-                startForegroundWithTypes(camera = false)
-                logBook.info("Live camera off.")
+                logBook.info("Web page off.")
             }
             _cameraStatus.value = CameraStatus(permission = cameraStreamer.hasPermission())
             return
@@ -1313,14 +1395,18 @@ class MachineService : Service() {
             return
         }
 
-        if (liveServer.state.value is ServerState.Stopped) {
+        if (value.cameraEnabled && !cameraApplied) {
+            cameraApplied = true
             refreshCameraForeground()
+        }
+
+        if (liveServer.state.value is ServerState.Stopped) {
             liveServer.start()
             val state = liveServer.state.value
             if (state is ServerState.Failed) {
-                logBook.error("Live camera server: ${state.message}")
+                logBook.error("Web page server: ${state.message}")
             } else {
-                logBook.info("Live camera on port $LIVE_PORT.")
+                logBook.info("Web page on port $LIVE_PORT.")
             }
         }
 
@@ -1363,6 +1449,7 @@ class MachineService : Service() {
         val state = liveServer.state.value
         _cameraStatus.value = CameraStatus(
             enabled = settings.value.cameraEnabled,
+            webUpload = settings.value.webUploadEnabled,
             port = (state as? ServerState.Listening)?.port,
             viewers = liveServer.viewerCount,
             running = cameraStreamer.isRunning,
@@ -1452,6 +1539,8 @@ class MachineService : Service() {
             append(",\"remainingMs\":").append(job.remainingMillis(now)?.toString() ?: "null")
             append(",\"laserOff\":").append(job.laserOff)
             append(",\"rotation\":").append(settings.value.cameraRotation)
+            append(",\"camera\":").append(settings.value.cameraEnabled)
+            append(",\"upload\":").append(settings.value.webUploadEnabled)
             append(",\"line\":").append(job.currentLine?.toString() ?: "null")
             append(",\"previewId\":").append(
                 LiveStreamServer.jsonString(job.analysis?.let { previewIdOf(it) })
@@ -1482,6 +1571,24 @@ class MachineService : Service() {
         )
         webPreviewCache = analysis to json
         return json
+    }
+
+    @Volatile
+    private var webPreviewBinaryCache: Pair<GCodeAnalysis, ByteArray>? = null
+
+    /* Full-detail preview for the web page (same segments as the phone). */
+    private fun buildPreviewBinary(): ByteArray? {
+        val analysis = jobSnapshot.value.analysis ?: return null
+        webPreviewBinaryCache?.let { (cached, bytes) -> if (cached === analysis) return bytes }
+        val path = analysis.preview
+        val reduced = PreviewJson.reduce(
+            path.segmentCount, path.coordinates, path.types, path.lineNumbers,
+            PreviewJson.BINARY_MAX_SEGMENTS
+        )
+        val bounds = analysis.totalBounds
+        val bytes = PreviewJson.encodeBinary(reduced, bounds?.minX, bounds?.minY, bounds?.maxX, bounds?.maxY)
+        webPreviewBinaryCache = analysis to bytes
+        return bytes
     }
 
     /** Web page commands: pause and stop only, resuming stays on the phone. */
@@ -1516,6 +1623,31 @@ class MachineService : Service() {
             .listFiles { file -> file.isFile && !file.name.endsWith(".part") }
             ?.sortedByDescending { it.lastModified() }
             .orEmpty()
+    }
+
+    /** Library files received from a PC (LaserGRBL, web page), most recent first. */
+    fun receivedFiles(): List<File> {
+        val names = synchronized(receivedLock) { readReceivedNames() }
+        return libraryFiles().filter { it.name.startsWith(LASERGRBL_PREFIX) || it.name in names }
+    }
+
+    private val receivedLock = Any()
+
+    private val receivedNamesFile: File
+        get() = File(filesDir, RECEIVED_NAMES_FILE)
+
+    private fun readReceivedNames(): Set<String> =
+        runCatching { receivedNamesFile.readLines().filter { it.isNotBlank() }.toSet() }
+            .getOrDefault(emptySet())
+
+    /* Keeps the list of received names, without files gone from the library. */
+    private fun markReceived(name: String, received: Boolean) {
+        synchronized(receivedLock) {
+            val existing = libraryDirectory.list()?.toSet().orEmpty()
+            val names = readReceivedNames().filter { it in existing }.toMutableSet()
+            if (received) names += name else names -= name
+            runCatching { receivedNamesFile.writeText(names.joinToString("\n")) }
+        }
     }
 
     fun deleteLibraryFiles(files: List<File>): Int {
@@ -1576,6 +1708,8 @@ class MachineService : Service() {
         if (!temporary.renameTo(target)) {
             throw IllegalStateException("Cannot save ${target.name}")
         }
+        // Imported on the phone: no longer listed as received.
+        markReceived(target.name, received = false)
         return target
     }
 

@@ -384,7 +384,7 @@ class JobPanelView @JvmOverloads constructor(
                 append("  (no laser)")
             }
             if (analysis.preview.truncated) {
-                append("  preview truncated")
+                append("  preview simplified")
             }
 
             if (analysis.errorCount > 0 || analysis.warningCount > 0) {

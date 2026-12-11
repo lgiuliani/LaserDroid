@@ -167,4 +167,60 @@ class LiveStreamServerTest {
             scope.cancel()
         }
     }
+
+    private fun post(port: Int, path: String, body: ByteArray, headers: String = ""): String {
+        Socket("127.0.0.1", port).use { socket ->
+            socket.soTimeout = 5_000
+            socket.getOutputStream().write(
+                ("POST $path HTTP/1.1\r\nHost: x\r\nContent-Length: ${body.size}\r\n$headers\r\n").toByteArray() + body
+            )
+            return String(socket.getInputStream().readBytes())
+        }
+    }
+
+    @Test
+    fun `g-code upload, disabled upload and camera off`() = runBlocking<Unit> {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val received = mutableListOf<Pair<String, String>>()
+        val enabled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val server = LiveStreamServer(
+            port = 0,
+            frames = Frames().apply { frame = byteArrayOf(1); number = 1 },
+            statusJson = { "{}" },
+            page = { LiveStreamPage.HTML },
+            accessKey = { "1234" },
+            scope = scope,
+            cameraEnabled = { false },
+            uploadEnabled = { enabled.get() },
+            maxUploadBytes = 100,
+            upload = { name, body, length ->
+                val bytes = ByteArray(length.toInt())
+                var offset = 0
+                while (offset < bytes.size) offset += body.read(bytes, offset, bytes.size - offset)
+                synchronized(received) { received += name to String(bytes) }
+                null
+            }
+        )
+        server.start()
+        val port = server.localPort
+        val gcode = "G0 X1 Y2\nG1 X3 S100\n".toByteArray()
+        try {
+            assertTrue(post(port, "/upload?key=1234&name=a.nc", gcode).startsWith("HTTP/1.1 403"))
+            enabled.set(true)
+            assertTrue(post(port, "/upload?name=a.nc", gcode).startsWith("HTTP/1.1 401"))
+            assertTrue(post(port, "/upload?key=1234&name=a.exe", gcode).startsWith("HTTP/1.1 400"))
+            assertTrue(post(port, "/upload?key=1234&name=a.nc", ByteArray(101)).startsWith("HTTP/1.1 413"))
+            assertTrue(post(port, "/upload?key=1234&name=a.nc", gcode, "Origin: http://evil\r\n").startsWith("HTTP/1.1 403"))
+            val ok = post(port, "/upload?key=1234&name=my%20job.nc", gcode, "Origin: http://x\r\n")
+            assertTrue(ok.startsWith("HTTP/1.1 200"), ok)
+            assertTrue(ok.endsWith("{\"ok\":true}"))
+            assertEquals(listOf("my job.nc" to String(gcode)), synchronized(received) { received.toList() })
+
+            assertTrue(get(port, "/stream?key=1234").first.startsWith("HTTP/1.1 503"))
+            assertTrue(get(port, "/snapshot.jpg?key=1234").first.startsWith("HTTP/1.1 503"))
+        } finally {
+            server.stop()
+            scope.cancel()
+        }
+    }
 }

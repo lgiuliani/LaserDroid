@@ -1,5 +1,7 @@
 package com.laserdroid.communication.network
 
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
 import kotlin.math.hypot
 
@@ -18,6 +20,9 @@ import kotlin.math.hypot
 object PreviewJson {
 
     const val DEFAULT_MAX_SEGMENTS = 15_000
+
+    /** Binary preview: full detail of large jobs (same as the phone). */
+    const val BINARY_MAX_SEGMENTS = 400_000
 
     /** Reduced segments: 4 floats, 1 type and 1 line per segment. */
     class Reduced(
@@ -50,13 +55,45 @@ object PreviewJson {
             minX = minOf(minX, coordinates[index]); maxX = maxOf(maxX, coordinates[index])
             minY = minOf(minY, coordinates[index + 1]); maxY = maxOf(maxY, coordinates[index + 1])
         }
-        var tolerance = (hypot((maxX - minX).toDouble(), (maxY - minY).toDouble()) / 2_000.0)
-            .coerceAtLeast(1e-3)
-        while (true) {
+        val diagonal = hypot((maxX - minX).toDouble(), (maxY - minY).toDouble())
+        var tolerance = (diagonal / 2_000.0).coerceAtLeast(1e-3)
+        while (tolerance <= diagonal * 2.0 + 1.0) {
             val reduced = merge(count, coordinates, types, lineNumbers, tolerance, maxSegments)
             if (reduced != null) return reduced
             tolerance *= 2.0
         }
+        // Too many separate paths to merge: keep evenly spaced segments.
+        val step = count.toDouble() / maxSegments
+        val outCoordinates = FloatArray(maxSegments * 4)
+        val outTypes = ByteArray(maxSegments)
+        val outLines = IntArray(maxSegments)
+        for (index in 0 until maxSegments) {
+            val source = (index * step).toInt().coerceAtMost(count - 1)
+            System.arraycopy(coordinates, source * 4, outCoordinates, index * 4, 4)
+            outTypes[index] = types[source]
+            outLines[index] = lineNumbers[source]
+        }
+        return Reduced(outCoordinates, outTypes, outLines)
+    }
+
+    /**
+     * Binary preview, little-endian: int32 n, float32 bounds[4] (NaN
+     * when unknown), float32 coordinates[4n], int32 lines[n], uint8 types[n].
+     */
+    fun encodeBinary(
+        reduced: Reduced,
+        minX: Double?, minY: Double?, maxX: Double?, maxY: Double?
+    ): ByteArray {
+        val n = reduced.count
+        val buffer = ByteBuffer.allocate(4 + 16 + n * 16 + n * 4 + n).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.putInt(n)
+        listOf(minX, minY, maxX, maxY).forEach { buffer.putFloat(it?.toFloat() ?: Float.NaN) }
+        buffer.asFloatBuffer().put(reduced.coordinates, 0, n * 4)
+        buffer.position(buffer.position() + n * 16)
+        buffer.asIntBuffer().put(reduced.lineNumbers, 0, n)
+        buffer.position(buffer.position() + n * 4)
+        buffer.put(reduced.types, 0, n)
+        return buffer.array()
     }
 
     /** Returns null when the result exceeds [maxSegments]. */

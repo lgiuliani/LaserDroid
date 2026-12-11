@@ -44,4 +44,29 @@ class PreviewJsonTest {
         }
         assertTrue(kotlin.math.abs(count * 0.01f - reduced.coordinates[reduced.count * 4 - 2]) < 1e-3f)
     }
+
+    @Test
+    fun `many separate paths are reduced without looping forever`() {
+        // 2 000 disconnected segments alternating types: cannot be merged.
+        val count = 2_000
+        val coordinates = FloatArray(count * 4) { (it / 2 * 3).toFloat() }
+        val types = ByteArray(count) { (it % 2 + 1).toByte() }
+        val lines = IntArray(count) { it }
+        val reduced = PreviewJson.reduce(count, coordinates, types, lines, maxSegments = 100)
+        kotlin.test.assertEquals(100, reduced.count)
+        kotlin.test.assertEquals(0, reduced.lineNumbers.first())
+    }
+
+    @Test
+    fun `binary preview layout`() {
+        val reduced = PreviewJson.Reduced(floatArrayOf(1f, 2f, 3f, 4f), byteArrayOf(2), intArrayOf(7))
+        val bytes = PreviewJson.encodeBinary(reduced, 0.0, 0.0, 10.0, 5.0)
+        kotlin.test.assertEquals(4 + 16 + 16 + 4 + 1, bytes.size)
+        val buffer = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        kotlin.test.assertEquals(1, buffer.getInt(0))
+        kotlin.test.assertEquals(10f, buffer.getFloat(12))
+        kotlin.test.assertEquals(3f, buffer.getFloat(20 + 8))
+        kotlin.test.assertEquals(7, buffer.getInt(36))
+        kotlin.test.assertEquals(2, bytes[40].toInt())
+    }
 }

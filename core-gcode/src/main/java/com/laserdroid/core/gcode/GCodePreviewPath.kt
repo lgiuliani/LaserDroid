@@ -27,7 +27,11 @@ class GCodePreviewPath internal constructor(
     val coordinates: FloatArray,
     val types: ByteArray,
     val lineNumbers: IntArray,
-    /** True when [GCodeAnalyzer.maxPreviewSegments] was reached. */
+    /**
+     * True when [GCodeAnalyzer.maxPreviewSegments] was reached: the
+     * preview was simplified (some segments skipped evenly over the
+     * whole program). The streamed program is never affected.
+     */
     val truncated: Boolean
 ) {
     companion object {
@@ -44,6 +48,12 @@ class GCodePreviewPath internal constructor(
 
 /**
  * Growable builder for [GCodePreviewPath].
+ *
+ * Connected, collinear segments of the same type are merged (raster
+ * scan lines: one segment per run instead of one per pixel). When the
+ * limit is reached, every other segment is dropped and only one
+ * incoming segment out of [stride] is kept afterwards: the preview
+ * always covers the whole program, never only its beginning.
  */
 internal class PreviewPathBuilder(
     private val maxSegments: Int
@@ -53,6 +63,8 @@ internal class PreviewPathBuilder(
     private var lineNumbers = IntArray(1024)
     private var count = 0
     private var truncated = false
+    private var stride = 1
+    private var skipped = 0L
 
     fun add(
         x1: Double, y1: Double,
@@ -60,9 +72,23 @@ internal class PreviewPathBuilder(
         type: Byte,
         lineNumber: Long
     ) {
-        if (count >= maxSegments) {
-            truncated = true
+        val line = lineNumber.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val startX = x1.toFloat()
+        val startY = y1.toFloat()
+        val endX = x2.toFloat()
+        val endY = y2.toFloat()
+        if (count > 0 && extendsLast(startX, startY, endX, endY, type)) {
+            val base = (count - 1) * 4
+            coordinates[base + 2] = endX
+            coordinates[base + 3] = endY
+            lineNumbers[count - 1] = line
             return
+        }
+        if (stride > 1 && (skipped++ % stride) != 0L) {
+            return
+        }
+        if (count >= maxSegments) {
+            decimate()
         }
         ensureCapacity(count + 1)
         val base = count * 4
@@ -71,9 +97,43 @@ internal class PreviewPathBuilder(
         coordinates[base + 2] = x2.toFloat()
         coordinates[base + 3] = y2.toFloat()
         types[count] = type
-        lineNumbers[count] =
-            lineNumber.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        lineNumbers[count] = line
         count++
+    }
+
+    /* Same type, starts where the last segment ends, same direction. */
+    private fun extendsLast(startX: Float, startY: Float, endX: Float, endY: Float, type: Byte): Boolean {
+        val last = count - 1
+        if (types[last] != type) return false
+        val base = last * 4
+        val lastX1 = coordinates[base]
+        val lastY1 = coordinates[base + 1]
+        val lastX2 = coordinates[base + 2]
+        val lastY2 = coordinates[base + 3]
+        if (lastX2 != startX || lastY2 != startY) return false
+        val ax = (lastX2 - lastX1).toDouble()
+        val ay = (lastY2 - lastY1).toDouble()
+        val bx = (endX - startX).toDouble()
+        val by = (endY - startY).toDouble()
+        val dot = ax * bx + ay * by
+        if (dot <= 0.0) return false
+        val cross = ax * by - ay * bx
+        return kotlin.math.abs(cross) <= 1e-6 * (ax * ax + ay * ay + bx * bx + by * by)
+    }
+
+    /* Keeps every other segment; later segments are thinned the same way. */
+    private fun decimate() {
+        truncated = true
+        var kept = 0
+        for (index in 0 until count step 2) {
+            System.arraycopy(coordinates, index * 4, coordinates, kept * 4, 4)
+            types[kept] = types[index]
+            lineNumbers[kept] = lineNumbers[index]
+            kept++
+        }
+        count = kept
+        stride *= 2
+        skipped = 1
     }
 
     private fun ensureCapacity(required: Int) {
