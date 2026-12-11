@@ -112,6 +112,9 @@ class MainActivity : Activity() {
 
         private const val REQUEST_OPEN_GCODE = 4201
         private const val REQUEST_CAMERA = 4202
+        private const val CAMERA_NONE = 0.0
+        private const val CAMERA_BACK = 1.0
+        private const val CAMERA_FRONT = 2.0
         private const val REQUEST_NOTIFICATIONS = 4203
 
         private const val JOB_DISPLAY_REFRESH_MS = 1_000L
@@ -188,7 +191,6 @@ class MainActivity : Activity() {
     private lateinit var cameraSwitch: CompoundButton
     private lateinit var webUploadSwitch: CompoundButton
     private lateinit var webStatsSwitch: CompoundButton
-    private lateinit var webMonitorSwitch: CompoundButton
     private lateinit var cameraFacingChips: ChoiceChipsView
     private lateinit var cameraQualityChips: ChoiceChipsView
     private lateinit var cameraFpsChips: ChoiceChipsView
@@ -399,7 +401,6 @@ class MainActivity : Activity() {
         cameraSwitch = findViewById(R.id.switchCamera)
         webUploadSwitch = findViewById(R.id.switchWebUpload)
         webStatsSwitch = findViewById(R.id.switchWebStats)
-        webMonitorSwitch = findViewById(R.id.switchWebMonitor)
         cameraFacingChips = findViewById(R.id.chipsCameraFacing)
         cameraQualityChips = findViewById(R.id.chipsCameraQuality)
         cameraFpsChips = findViewById(R.id.chipsCameraFps)
@@ -1843,7 +1844,11 @@ class MainActivity : Activity() {
         renderKiosk()
     }
 
+    private fun isKioskMode(): Boolean = Kiosk.isDeviceOwner(this) && Kiosk.isLockWanted(this)
+
     private fun renderKiosk() {
+        findViewById<TextView>(R.id.buttonQuit).text =
+            if (isKioskMode()) "SHUT DOWN PHONE" else getString(R.string.settings_quit_laserdroid)
         val owner = Kiosk.isDeviceOwner(this)
         kioskLockSwitch.isEnabled = owner
         kioskLockSwitch.isChecked = owner && Kiosk.isLockWanted(this)
@@ -1952,11 +1957,6 @@ class MainActivity : Activity() {
                 machineService?.updateSettings { it.copy(webStatsEnabled = checked) }
             }
         }
-        webMonitorSwitch.setOnCheckedChangeListener { _, checked ->
-            if (!displayingSettings) {
-                machineService?.updateSettings { it.copy(webMonitorEnabled = checked) }
-            }
-        }
         webUploadSwitch.setOnCheckedChangeListener { _, checked ->
             if (!displayingSettings) {
                 machineService?.updateSettings { it.copy(webUploadEnabled = checked) }
@@ -2014,11 +2014,30 @@ class MainActivity : Activity() {
      */
     private fun confirmQuit() {
         val service = machineService
-        if (service != null && (service.jobSnapshot.value.state.isActive || service.isFraming)) {
+        val kiosk = isKioskMode()
+        val title = if (kiosk) "Shut down the phone" else "Quit LaserDroid"
+        val busy = service != null && (
+                service.jobSnapshot.value.state.isActive || service.isFraming ||
+                        service.snapshot.value.machineState.let {
+                            it == MachineState.Running || it == MachineState.Jog || it == MachineState.Hold
+                        } ||
+                        service.remoteStatus.value.let {
+                            it.mode == RemoteMode.BRIDGE && it.clientAddress != null
+                        })
+        if (busy) {
             AlertDialog.Builder(this)
-                .setTitle("Quit LaserDroid")
-                .setMessage("A job is running. Stop it before quitting.")
+                .setTitle(title)
+                .setMessage("The machine is busy (job, motion or PC bridge). Stop it first.")
                 .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        if (kiosk && service != null) {
+            AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage("Kiosk mode: the phone will be switched off.")
+                .setPositiveButton("Shut down") { _, _ -> shutDownPhone(service) }
+                .setNegativeButton("Cancel", null)
                 .show()
             return
         }
@@ -2030,6 +2049,21 @@ class MainActivity : Activity() {
             .setPositiveButton("Quit") { _, _ -> quitApplication() }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    /* Kiosk: power off through root, else the power button is the way. */
+    private fun shutDownPhone(service: MachineService) {
+        service.logBook.info("Phone shutdown requested by the user (kiosk).")
+        activityScope.launch {
+            if (!service.shutdownPhone()) {
+                service.logBook.error("Phone shutdown failed: root (su) refused or missing.")
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Shut down the phone")
+                    .setMessage("Shutdown needs root. Hold the power button to switch the phone off.")
+                    .setPositiveButton("OK", null)
+                    .show()
+            }
+        }
     }
 
     private fun quitApplication() {
@@ -2063,11 +2097,26 @@ class MainActivity : Activity() {
         remoteWebSocketSwitch.isChecked = settings.remoteWebSocket
         remoteRelaySwitch.isChecked = settings.remoteRelay
         remotePauseSwitch.isChecked = settings.remotePauseOnLoss
-        cameraSwitch.isChecked = settings.cameraEnabled
+        cameraSwitch.isChecked = settings.webMonitorEnabled || settings.cameraEnabled
         webUploadSwitch.isChecked = settings.webUploadEnabled
         webStatsSwitch.isChecked = settings.webStatsEnabled
-        webMonitorSwitch.isChecked = settings.webMonitorEnabled
-        cameraFacingChips.selectValue(if (settings.cameraBack) 0.0 else 1.0)
+        val noCamera = settings.cameraNone || (settings.webMonitorEnabled && !settings.cameraEnabled)
+        cameraFacingChips.selectValue(
+            when {
+                noCamera -> CAMERA_NONE
+                settings.cameraBack -> CAMERA_BACK
+                else -> CAMERA_FRONT
+            }
+        )
+        // Followup off: every option greyed out. Camera NONE: camera settings.
+        val followup = settings.webMonitorEnabled || settings.cameraEnabled
+        val followupViews = listOf(
+            cameraFacingChips, webUploadSwitch, webStatsSwitch,
+            findViewById<View>(R.id.buttonCameraNewKey)
+        )
+        val cameraViews = listOf(cameraQualityChips, cameraFpsChips, cameraRotationChips, cameraExposureChips)
+        followupViews.forEach { setUsable(it, followup) }
+        cameraViews.forEach { setUsable(it, followup && !noCamera) }
         cameraQualityChips.selectValue(if (settings.cameraHd) 1.0 else 0.0)
         cameraFpsChips.selectValue(settings.cameraFps.toDouble())
         cameraRotationChips.selectValue(settings.cameraRotation.toDouble())
@@ -2083,8 +2132,14 @@ class MainActivity : Activity() {
                 "BRIDGE: LaserGRBL drives the machine through the phone. " +
                         "Phone controls are locked while the PC is connected."
             }
-        remoteRelaySwitch.isEnabled = settings.remoteMode == RemoteMode.RECEPTION
-        remotePauseSwitch.isEnabled = settings.remoteMode == RemoteMode.BRIDGE
+        // GRBL server off: its options greyed out (relay / pause per mode).
+        val server = settings.remoteEnabled
+        setUsable(remoteModeChips, server)
+        setUsable(remoteModeHelp, server)
+        setUsable(remoteWebSocketSwitch, server)
+        setUsable(remoteRelaySwitch, server && settings.remoteMode == RemoteMode.RECEPTION)
+        setUsable(remotePauseSwitch, server && settings.remoteMode == RemoteMode.BRIDGE)
+        setUsable(findViewById(R.id.buttonRemoteDisconnect), server)
 
         jogPanel.setLaserPointerPercent(settings.lowPowerPercent)
         if (zAxisEnabled != settings.zAxisEnabled) {
@@ -2167,7 +2222,13 @@ class MainActivity : Activity() {
      */
 
     private fun configureCamera() {
-        cameraFacingChips.setChoices(listOf(0.0, 1.0), 0.0) { if (it == 0.0) "BACK" else "FRONT" }
+        cameraFacingChips.setChoices(listOf(CAMERA_NONE, CAMERA_BACK, CAMERA_FRONT), CAMERA_BACK) {
+            when (it) {
+                CAMERA_NONE -> "NONE"
+                CAMERA_BACK -> "BACK"
+                else -> "FRONT"
+            }
+        }
         cameraQualityChips.setChoices(listOf(0.0, 1.0), 0.0) { if (it == 0.0) "640x480" else "1280x720" }
         cameraFpsChips.setChoices(listOf(5.0, 10.0, 15.0), 10.0) { formatNumber(it) }
         cameraRotationChips.setChoices(listOf(0.0, 90.0, 180.0, 270.0), 0.0) { formatNumber(it) + "°" }
@@ -2175,18 +2236,29 @@ class MainActivity : Activity() {
             if (value > 0.0) "+" + formatNumber(value) else formatNumber(value)
         }
 
+        // Live followup: web page on, with the chosen camera or none.
         cameraSwitch.setOnCheckedChangeListener { _, checked ->
             if (displayingSettings) return@setOnCheckedChangeListener
-            if (checked && checkSelfPermission(android.Manifest.permission.CAMERA) !=
-                PackageManager.PERMISSION_GRANTED
-            ) {
-                requestPermissions(arrayOf(android.Manifest.permission.CAMERA), REQUEST_CAMERA)
-                return@setOnCheckedChangeListener
+            val service = machineService ?: return@setOnCheckedChangeListener
+            service.updateSettings { it.copy(webMonitorEnabled = checked) }
+            if (!checked) {
+                enableCamera(false)
+            } else if (!service.settings.value.cameraNone) {
+                requestCamera()
             }
-            enableCamera(checked)
         }
         cameraFacingChips.onValueSelected = { value ->
-            machineService?.updateSettings { it.copy(cameraBack = value == 0.0) }
+            val service = machineService
+            if (service != null) {
+                if (value == CAMERA_NONE) {
+                    service.updateSettings { it.copy(cameraNone = true) }
+                    if (service.settings.value.cameraEnabled) enableCamera(false)
+                } else {
+                    service.updateSettings { it.copy(cameraNone = false, cameraBack = value == CAMERA_BACK) }
+                    val followup = service.settings.value.let { it.webMonitorEnabled || it.cameraEnabled }
+                    if (followup && !service.settings.value.cameraEnabled) requestCamera()
+                }
+            }
         }
         cameraQualityChips.onValueSelected = { value ->
             machineService?.updateSettings { it.copy(cameraHd = value == 1.0) }
@@ -2202,6 +2274,20 @@ class MainActivity : Activity() {
         }
         findViewById<View>(R.id.buttonCameraNewKey).setOnClickListener {
             machineService?.regenerateCameraKey()
+        }
+    }
+
+    private fun setUsable(view: View, usable: Boolean) {
+        view.isEnabled = usable
+        view.alpha = if (usable) 1f else 0.35f
+    }
+
+    /* Camera on, after the permission if needed (onRequestPermissionsResult). */
+    private fun requestCamera() {
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.CAMERA), REQUEST_CAMERA)
+        } else {
+            enableCamera(true)
         }
     }
 
@@ -2227,10 +2313,8 @@ class MainActivity : Activity() {
         if (granted) {
             enableCamera(true)
         } else {
-            appendLog("Camera permission refused.")
-            displayingSettings = true
-            cameraSwitch.isChecked = false
-            displayingSettings = false
+            appendLog("Camera permission refused: live followup without camera.")
+            machineService?.updateSettings { it.copy(cameraNone = true, webMonitorEnabled = true) }
         }
     }
 
@@ -2248,7 +2332,7 @@ class MainActivity : Activity() {
     private fun configureRemoteSections() {
         listOf(
             Triple(R.id.headerServer, R.id.sectionServer, "GRBL SERVER (LaserGRBL, LightBurn)"),
-            Triple(R.id.headerCamera, R.id.sectionCamera, "LIVE CAMERA (BROWSER)")
+            Triple(R.id.headerCamera, R.id.sectionCamera, "LIVE FOLLOWUP (BROWSER)")
         ).forEach { (headerId, sectionId, title) ->
             val header = findViewById<TextView>(headerId)
             val section = findViewById<View>(sectionId)
@@ -2276,13 +2360,13 @@ class MainActivity : Activity() {
     }
 
     private val MachineService.CameraStatus.webPageOn: Boolean
-        get() = enabled || webUpload || webStats || webMonitor
+        get() = enabled || webMonitor
 
     private fun renderCamera(service: MachineService, status: MachineService.CameraStatus) {
         renderWebAddress(service, status)
         cameraInfoText.text = buildString {
             if (!status.webPageOn) {
-                append("Web page off (SETTINGS > WEB PAGE).")
+                append("Live followup off.")
                 return@buildString
             }
             status.error?.let {
