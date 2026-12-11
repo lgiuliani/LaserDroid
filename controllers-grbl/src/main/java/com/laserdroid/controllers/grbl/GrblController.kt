@@ -120,6 +120,10 @@ class GrblController(
     fun recentTraffic(): List<String> =
         synchronized(traffic) { traffic.toList() } + "last status ${lastStatusLine ?: "-"}"
 
+    /** Called (stream coroutine) at each resynchronization with the number of lost "ok". */
+    @Volatile
+    var onLostAcknowledgements: ((Int) -> Unit)? = null
+
     /** Streamed lines acknowledged by resynchronization (lost "ok"), since creation. */
     @Volatile
     var lostAcknowledgements = 0
@@ -917,6 +921,7 @@ class GrblController(
             if (missing == 0) return
             lostAcknowledgements += missing
             trace("resync: $missing lost ok")
+            runCatching { onLostAcknowledgements?.invoke(missing) }
             repeat(missing) { results.trySend(CommandResult.Acknowledged) }
         }
 

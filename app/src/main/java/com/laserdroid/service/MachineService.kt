@@ -530,6 +530,13 @@ class MachineService : Service() {
 
             usbTransport = transport
             grblController = controller
+            controller.onLostAcknowledgements = { count ->
+                // Kept whatever the log level: lines assumed executed.
+                logBook.error(
+                    "Lost ok: $count line(s) assumed executed (GRBL idle), " +
+                            "last sent line ${jobSnapshot.value.currentLine ?: "?"}"
+                )
+            }
             machineManager = manager
             connectedDeviceId = device.deviceId
 
