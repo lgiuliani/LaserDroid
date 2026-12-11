@@ -73,6 +73,8 @@ class GrblController(
 
         const val DEFAULT_STALLED_IDLE_MILLIS = 10_000L
 
+        private const val TRAFFIC_ENTRIES = 48
+
         private val DWELL = Regex("""(?<![A-Z0-9.])G0*4(?![0-9.])""")
         private val DWELL_SECONDS = Regex("""P\s*([0-9]*\.?[0-9]+)""")
 
@@ -91,6 +93,30 @@ class GrblController(
      */
     @Volatile
     private var lastReceiveMillis = 0L
+
+    /*
+     * Last streamed lines and GRBL answers, for the log of a job
+     * error (lost "ok" diagnosis). Guarded by itself.
+     */
+    private val traffic = ArrayDeque<String>()
+
+    private fun trace(entry: String) {
+        val stamp = nowMillis() % 100_000L
+        synchronized(traffic) {
+            traffic.addLast("$stamp $entry")
+            while (traffic.size > TRAFFIC_ENTRIES) traffic.removeFirst()
+        }
+    }
+
+    @Volatile
+    private var lastStatusLine: String? = null
+
+    /**
+     * Last lines sent ("> ") and answers received ("< "), oldest
+     * first, with ms stamps; status reports left out except the last.
+     */
+    fun recentTraffic(): List<String> =
+        synchronized(traffic) { traffic.toList() } + "last status ${lastStatusLine ?: "-"}"
 
     /* Since when status reports say Idle without interruption; 0: not Idle. */
     @Volatile
@@ -412,6 +438,8 @@ class GrblController(
                     lineBuffer.append(data)
 
                 completedLines.forEach { line ->
+                    // Status reports (5+/s) would flush the useful lines.
+                    if (line.startsWith("<")) lastStatusLine = line else trace("< $line")
                     handleResponse(
                         parser.parse(line)
                     )
@@ -881,6 +909,7 @@ class GrblController(
                 sent++
                 dwellsInFlight.addLast(dwellMillis(command))
             }
+            trace("> $command")
             transport.write("$command\n".encodeToByteArray())
         }
 

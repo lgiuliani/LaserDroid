@@ -780,6 +780,7 @@ class MachineService : Service() {
                     "  sent ${job.commandsSent}, acknowledged ${job.commandsAcknowledged}, " +
                             "USB chunks dropped ${usbTransport?.droppedChunks ?: "n/a"}"
                 )
+                grblController?.recentTraffic()?.forEach { logBook.error("  $it") }
                 soundPlayer.play(SoundPlayer.Sound.ERROR)
                 notifyJobFinished("Job failed", job)
             }
