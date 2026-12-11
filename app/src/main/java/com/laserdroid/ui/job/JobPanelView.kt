@@ -56,8 +56,9 @@ class JobPanelView @JvmOverloads constructor(
     private val startButton: TextView
     private val frameButton: View
     private val airSwitch: CompoundButton
-    /* Icons-only mode: Air shown as a toggle icon (selected = on). */
-    private val airIconButton: View
+    /* Air switch label and icon outside icons-only mode. */
+    private var airText: CharSequence = ""
+    private var airIcons: Array<android.graphics.drawable.Drawable?> = arrayOfNulls(4)
     /*
      * PAUSE and RESUME share one toggle button. Without it (landscape),
      * START itself becomes START / PAUSE / RESUME.
@@ -90,9 +91,6 @@ class JobPanelView @JvmOverloads constructor(
         startButton = findViewById(R.id.buttonJobStart)
         frameButton = findViewById(R.id.buttonJobFrame)
         airSwitch = findViewById(R.id.switchJobAir)
-        airIconButton = findViewById(R.id.buttonJobAirIcon)
-        airIconButton.setOnClickListener { airSwitch.isChecked = !airSwitch.isChecked }
-        airSwitch.setOnCheckedChangeListener { _, checked -> airIconButton.isSelected = checked }
         pauseButton = findViewById(R.id.buttonJobPause)
         stopButton = findViewById(R.id.buttonJobStop)
         feedResetButton = findViewById(R.id.buttonFeedReset)
@@ -248,7 +246,6 @@ class JobPanelView @JvmOverloads constructor(
                 jobSnapshot.analysis != null
         centerButton.isEnabled = frameButton.isEnabled
         airSwitch.isEnabled = !state.isActive
-        airIconButton.isEnabled = airSwitch.isEnabled
         val pause = pauseButton
         val showResume = state.canResume
         if (pause != null && showResume != pauseShowsResume) {
@@ -305,9 +302,19 @@ class JobPanelView @JvmOverloads constructor(
             labels.forEach { (id, label) -> findViewById<TextView?>(id)?.text = label }
         }
 
-        airSwitch.visibility = if (enabled) View.GONE else View.VISIBLE
-        airIconButton.visibility = if (enabled) View.VISIBLE else View.GONE
-        airIconButton.isSelected = airSwitch.isChecked
+        /* Air switch kept: its icon replaces the text. */
+        if (enabled) {
+            airText = airSwitch.text
+            airIcons = airSwitch.compoundDrawablesRelative.copyOf()
+            airSwitch.text = ""
+            airSwitch.contentDescription = airText
+            airSwitch.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_air, 0, 0, 0)
+            airSwitch.compoundDrawableTintList =
+                android.content.res.ColorStateList.valueOf(context.getColor(R.color.ld_text))
+        } else {
+            airSwitch.text = airText
+            airSwitch.setCompoundDrawablesRelative(airIcons[0], airIcons[1], airIcons[2], airIcons[3])
+        }
 
         /* Portrait: lower button rows. */
         findViewById<View?>(R.id.jobActionRow)?.let { row ->

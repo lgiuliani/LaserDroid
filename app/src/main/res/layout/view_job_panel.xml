@@ -147,22 +147,6 @@
             android:textSize="14sp"
             android:textStyle="bold" />
 
-        <!-- Icons-only mode: Air as a toggle icon. -->
-        <ImageView
-            android:id="@+id/buttonJobAirIcon"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="@drawable/bg_chip"
-            android:clickable="true"
-            android:contentDescription="@string/job_air"
-            android:focusable="true"
-            android:padding="8dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_air"
-            android:tint="@color/ld_text"
-            android:visibility="gone" />
-
 
     </LinearLayout>
 
