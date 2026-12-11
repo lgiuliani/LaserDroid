@@ -775,6 +775,11 @@ class MachineService : Service() {
             }
             JobState.ERROR -> {
                 logBook.error("JOB ERROR$message")
+                // Diagnostic of lost "ok": kept in the log whatever its level.
+                logBook.error(
+                    "  sent ${job.commandsSent}, acknowledged ${job.commandsAcknowledged}, " +
+                            "USB chunks dropped ${usbTransport?.droppedChunks ?: "n/a"}"
+                )
                 soundPlayer.play(SoundPlayer.Sound.ERROR)
                 notifyJobFinished("Job failed", job)
             }
