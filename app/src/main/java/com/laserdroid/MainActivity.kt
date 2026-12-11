@@ -188,6 +188,7 @@ class MainActivity : Activity() {
     private lateinit var cameraSwitch: CompoundButton
     private lateinit var webUploadSwitch: CompoundButton
     private lateinit var webStatsSwitch: CompoundButton
+    private lateinit var webMonitorSwitch: CompoundButton
     private lateinit var cameraFacingChips: ChoiceChipsView
     private lateinit var cameraQualityChips: ChoiceChipsView
     private lateinit var cameraFpsChips: ChoiceChipsView
@@ -398,6 +399,7 @@ class MainActivity : Activity() {
         cameraSwitch = findViewById(R.id.switchCamera)
         webUploadSwitch = findViewById(R.id.switchWebUpload)
         webStatsSwitch = findViewById(R.id.switchWebStats)
+        webMonitorSwitch = findViewById(R.id.switchWebMonitor)
         cameraFacingChips = findViewById(R.id.chipsCameraFacing)
         cameraQualityChips = findViewById(R.id.chipsCameraQuality)
         cameraFpsChips = findViewById(R.id.chipsCameraFps)
@@ -1950,6 +1952,11 @@ class MainActivity : Activity() {
                 machineService?.updateSettings { it.copy(webStatsEnabled = checked) }
             }
         }
+        webMonitorSwitch.setOnCheckedChangeListener { _, checked ->
+            if (!displayingSettings) {
+                machineService?.updateSettings { it.copy(webMonitorEnabled = checked) }
+            }
+        }
         webUploadSwitch.setOnCheckedChangeListener { _, checked ->
             if (!displayingSettings) {
                 machineService?.updateSettings { it.copy(webUploadEnabled = checked) }
@@ -2059,6 +2066,7 @@ class MainActivity : Activity() {
         cameraSwitch.isChecked = settings.cameraEnabled
         webUploadSwitch.isChecked = settings.webUploadEnabled
         webStatsSwitch.isChecked = settings.webStatsEnabled
+        webMonitorSwitch.isChecked = settings.webMonitorEnabled
         cameraFacingChips.selectValue(if (settings.cameraBack) 0.0 else 1.0)
         cameraQualityChips.selectValue(if (settings.cameraHd) 1.0 else 0.0)
         cameraFpsChips.selectValue(settings.cameraFps.toDouble())
@@ -2262,16 +2270,19 @@ class MainActivity : Activity() {
         val port = status.port ?: MachineService.LIVE_PORT
         webAddressText.text = when {
             address == null -> "No Wi-Fi"
-            status.enabled || status.webUpload || status.webStats -> "http://$address:$port"
+            status.webPageOn -> "http://$address:$port"
             else -> "$address  (web page off)"
         }
     }
 
+    private val MachineService.CameraStatus.webPageOn: Boolean
+        get() = enabled || webUpload || webStats || webMonitor
+
     private fun renderCamera(service: MachineService, status: MachineService.CameraStatus) {
         renderWebAddress(service, status)
         cameraInfoText.text = buildString {
-            if (!status.enabled && !status.webUpload && !status.webStats) {
-                append("Camera off.")
+            if (!status.webPageOn) {
+                append("Web page off (SETTINGS > WEB PAGE).")
                 return@buildString
             }
             status.error?.let {
@@ -2289,7 +2300,7 @@ class MainActivity : Activity() {
                 append(if (status.running) "  · camera running" else "  · camera idle")
                 if (!status.permission) append("\nCamera permission missing.")
             } else {
-                append("\nCamera off.")
+                append("\nCamera off: job, preview and counters only.")
             }
             if (status.webUpload) append("\nG-code upload on: drop a .nc file on the page.")
         }

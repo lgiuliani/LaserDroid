@@ -233,6 +233,8 @@ class MachineService : Service() {
         val webUpload: Boolean = false,
         /** System statistics on the web page. */
         val webStats: Boolean = false,
+        /** Web page on for following the job (no camera needed). */
+        val webMonitor: Boolean = false,
         val port: Int? = null,
         val viewers: Int = 0,
         val running: Boolean = false,
@@ -1391,9 +1393,13 @@ class MachineService : Service() {
     )
 
     /*
-     * The web page server runs for the live camera and / or the
-     * G-code web upload (same port, same access key).
+     * The web page server runs for the live camera, the job follow-up
+     * (no camera), the statistics and / or the G-code web upload (same
+     * port, same access key).
      */
+    private val AppSettings.webPageNeeded: Boolean
+        get() = cameraEnabled || webUploadEnabled || webStatsEnabled || webMonitorEnabled
+
     private fun applyCameraSettings(value: AppSettings) {
         if (!value.cameraEnabled && cameraApplied) {
             cameraApplied = false
@@ -1405,7 +1411,7 @@ class MachineService : Service() {
             logBook.info("Live camera off.")
         }
 
-        if (!value.cameraEnabled && !value.webUploadEnabled && !value.webStatsEnabled) {
+        if (!value.webPageNeeded) {
             if (liveServer.state.value !is ServerState.Stopped) {
                 liveServer.stop()
                 logBook.info("Web page off.")
@@ -1476,6 +1482,7 @@ class MachineService : Service() {
             enabled = settings.value.cameraEnabled,
             webUpload = settings.value.webUploadEnabled,
             webStats = settings.value.webStatsEnabled,
+            webMonitor = settings.value.webMonitorEnabled,
             port = (state as? ServerState.Listening)?.port,
             viewers = liveServer.viewerCount,
             running = cameraStreamer.isRunning,

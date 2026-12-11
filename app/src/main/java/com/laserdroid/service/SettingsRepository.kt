@@ -70,6 +70,8 @@ data class AppSettings(
     val webUploadEnabled: Boolean = false,
     /** System statistics (RAM, CPU, temperatures, camera) on the web page. */
     val webStatsEnabled: Boolean = false,
+    /** Web page on without camera: job progress, preview, state, counters. */
+    val webMonitorEnabled: Boolean = false,
     /** Access key required by the web page (generated). */
     val cameraKey: String = "",
     /**
@@ -124,6 +126,7 @@ class SettingsRepository(
         val CAMERA_KEY = stringPreferencesKey("camera_key")
         val WEB_UPLOAD = booleanPreferencesKey("web_upload_enabled")
         val WEB_STATS = booleanPreferencesKey("web_stats_enabled")
+        val WEB_MONITOR = booleanPreferencesKey("web_monitor_enabled")
         val AUTO_SHUTDOWN = intPreferencesKey("auto_shutdown_minutes")
     }
 
@@ -165,6 +168,7 @@ class SettingsRepository(
             preferences[Keys.CAMERA_KEY] = updated.cameraKey
             preferences[Keys.WEB_UPLOAD] = updated.webUploadEnabled
             preferences[Keys.WEB_STATS] = updated.webStatsEnabled
+            preferences[Keys.WEB_MONITOR] = updated.webMonitorEnabled
             preferences[Keys.AUTO_SHUTDOWN] = updated.autoShutdownMinutes
         }
     }
@@ -207,6 +211,7 @@ class SettingsRepository(
             cameraKey = preferences[Keys.CAMERA_KEY] ?: defaults.cameraKey,
             webUploadEnabled = preferences[Keys.WEB_UPLOAD] ?: defaults.webUploadEnabled,
             webStatsEnabled = preferences[Keys.WEB_STATS] ?: defaults.webStatsEnabled,
+            webMonitorEnabled = preferences[Keys.WEB_MONITOR] ?: defaults.webMonitorEnabled,
             autoShutdownMinutes = (preferences[Keys.AUTO_SHUTDOWN] ?: defaults.autoShutdownMinutes)
                 .coerceAtLeast(0)
         )
