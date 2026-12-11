@@ -92,6 +92,10 @@ object LiveStreamPage {
   #stats { display: none; position: absolute; top: 6px; left: 6px; z-index: 5; padding: 6px 10px;
            background: rgba(16, 18, 20, .82); border-radius: 8px; font: .85em/1.45 monospace;
            white-space: pre; pointer-events: none; }
+  #cnc { display: none; position: absolute; top: 6px; right: 6px; z-index: 5; padding: 6px 10px;
+         background: rgba(16, 18, 20, .82); border-radius: 8px; font: .85em/1.45 monospace;
+         white-space: pre; pointer-events: none; }
+  #cnc .due { color: #e53935; font-weight: bold; } #cnc .soon { color: #ffb300; }
   #stats .hot { color: #ffb300; } #stats .alarm { color: #e53935; font-weight: bold; }
 </style>
 </head>
@@ -109,6 +113,7 @@ object LiveStreamPage {
 </header>
 <main>
   <div id="stats"></div>
+  <div id="cnc"></div>
   <div id="videoPane" class="pane"><img id="video" alt="camera"></div>
   <div id="previewPane" class="pane"><canvas id="preview"></canvas></div>
 </main>
@@ -276,6 +281,7 @@ object LiveStreamPage {
       setCamera(s.camera !== false);
       setUpload(!!s.upload);
       setStats(!!s.stats);
+      showCnc(s.cnc);
       if (s.previewId == null) { preview = null; previewId = null; }
       else if (s.previewId !== previewId) loadPreview(s.previewId);
       draw();
@@ -295,6 +301,24 @@ object LiveStreamPage {
       .then(function (res) { notice.textContent = res.ok ? '' : res.error; refresh(); })
       .catch(function () { notice.textContent = 'Command failed'; });
   }
+  // ---------- Machine usage and maintenance (same counters as the phone) ----------
+  var cncBox = document.getElementById('cnc');
+  function hours(ms) { return (ms / 3600000).toFixed(1) + ' h'; }
+  function service(ms, interval) {
+    var ratio = ms / interval;
+    var cls = ratio >= 1 ? 'due' : (ratio >= 0.8 ? 'soon' : '');
+    return '<span class="' + cls + '">' + hours(ms) + ' / ' + hours(interval) + (ratio >= 1 ? '  DUE' : '') + '</span>';
+  }
+  function showCnc(c) {
+    if (!c) { cncBox.style.display = 'none'; return; }
+    cncBox.style.display = 'block';
+    cncBox.innerHTML =
+      'CNC  laser time  ' + hours(c.laserMs) + '\n' +
+      '     job time    ' + hours(c.jobMs) + '   jobs ' + c.jobs + '\n' +
+      'Lens cleaning    ' + service(c.lensMs, c.lensIntervalMs) + '\n' +
+      'Belt tension     ' + service(c.beltsMs, c.beltsIntervalMs);
+  }
+
   // ---------- System statistics (option in SETTINGS on the phone) ----------
   var statsBox = document.getElementById('stats'), statsTimer = null;
   function setStats(on) {

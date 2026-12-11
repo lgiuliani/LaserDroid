@@ -1549,6 +1549,16 @@ class MachineService : Service() {
             append(",\"camera\":").append(settings.value.cameraEnabled)
             append(",\"upload\":").append(settings.value.webUploadEnabled)
             append(",\"stats\":").append(settings.value.webStatsEnabled)
+            // Machine usage and maintenance counters (same as the phone).
+            val usage = settings.value.statistics
+            append(",\"cnc\":{\"laserMs\":").append(usage.laserMillis)
+            append(",\"jobMs\":").append(usage.jobMillis)
+            append(",\"jobs\":").append(usage.jobsCompleted)
+            append(",\"lensMs\":").append(usage.laserSinceLensMillis)
+            append(",\"lensIntervalMs\":").append(LaserStatistics.LENS_INTERVAL_MILLIS)
+            append(",\"beltsMs\":").append(usage.laserSinceBeltsMillis)
+            append(",\"beltsIntervalMs\":").append(LaserStatistics.BELTS_INTERVAL_MILLIS)
+            append("}")
             append(",\"line\":").append(job.currentLine?.toString() ?: "null")
             append(",\"previewId\":").append(
                 LiveStreamServer.jsonString(job.analysis?.let { previewIdOf(it) })
