@@ -13,8 +13,8 @@ android {
         minSdk = 29
         targetSdk = 37
         // Raise both for every delivered iteration.
-        versionCode = 19
-        versionName = "0.17.0"
+        versionCode = 20
+        versionName = "0.17.1"
     }
 
     buildTypes {
