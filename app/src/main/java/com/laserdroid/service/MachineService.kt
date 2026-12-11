@@ -409,7 +409,7 @@ class MachineService : Service() {
 
     /* Clean shutdown through the power manager, else kernel power-off. */
     private suspend fun shutdownPhone(): Boolean =
-        runSu("svc power shutdown") || runSu("reboot -p")
+        runSu("sync; svc power shutdown") || runSu("sync; reboot -p")
 
     /**
      * Checks root access (asks Magisk/SuperSU for the grant now,

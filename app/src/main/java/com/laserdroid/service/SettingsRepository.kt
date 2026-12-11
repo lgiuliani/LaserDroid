@@ -2,10 +2,12 @@ package com.laserdroid.service
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -74,7 +76,12 @@ data class AppSettings(
 )
 
 private val Context.laserDroidSettings: DataStore<Preferences> by
-preferencesDataStore(name = "laserdroid_settings")
+preferencesDataStore(
+    name = "laserdroid_settings",
+    // A damaged file (e.g. power cut while writing) resets the settings
+    // instead of crashing the app at every start.
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
 
 /**
  * Persists [AppSettings] in DataStore and exposes them as a StateFlow
