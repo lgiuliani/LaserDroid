@@ -1,33 +1,112 @@
 # LaserDroid
 
-Android application driving GRBL 1.1 laser CNCs (reference: Sculpfun S10)
-over USB OTG, with a LaserGRBL Wi-Fi server and a web followup page.
+LaserDroid turns an Android phone into the controller of a GRBL 1.1
+laser engraver (reference: Sculpfun S10). The phone is plugged into
+the CNC over USB OTG and drives it alone: no PC is needed during a
+job. It can also receive programs from LaserGRBL / LightBurn over
+Wi-Fi, and let you follow the engraving from any browser.
+
 Kotlin, Android 10+ (API 29). Current version: 0.17.9.
 
-## Features
+## Screens
 
-- **Machine**: connection over USB OTG, jog, home, unlock, framing,
-  air assist, optional Z axis, realtime overrides (feed, power),
-  GRBL error and alarm texts, machine limits check.
-- **JOB**: open a G-code file (phone, received from LaserGRBL or from
-  the browser), full-screen preview with zoom and mm grid, progress,
-  elapsed / remaining time, end-of-job notification.
-- **Streaming**: Send/Response or Character Counting; a lost `ok` is
-  resynchronized instead of blocking the job. After a job ERROR, PLAY
-  offers **RESUME** from the last acknowledged line (never automatic).
-- **SERVER**
-  - GRBL server for LaserGRBL / LightBurn (Telnet 2323, WebSocket 8181):
-    RECEIVE (program stored, started on the phone) or BRIDGE mode.
-  - **Live followup** (http 8080, access key): state, position,
-    progress, times, preview, CNC counters, PAUSE / STOP. Camera:
-    NONE, BACK or FRONT (the camera runs only while a browser watches).
-    Options: send G-code files from the browser (loaded, never
-    started), phone statistics (RAM, CPU, temperatures).
-- **Statistics**: laser and job time, jobs completed, lens and belts
-  maintenance reminders (phone and web page).
-- **Dedicated phone**: kiosk mode (device owner, lock task), start on
-  boot, automatic shutdown after the CNC is disconnected (root), QUIT
-  button that shuts the phone down in kiosk mode (root), else quits.
+The app has five tabs. A status bar on top always shows the machine
+state (OFFLINE, IDLE, RUN, HOLD, ALARM…), the X / Y (Z) work position
+and a PC badge when LaserGRBL is connected. An alarm shows a red banner
+with the GRBL alarm text and the way out (HOME or UNLOCK).
+
+### JOG
+
+- Arrows X / Y (and Z+ / Z- when the Z axis is enabled), with a step
+  (mm) and a speed (mm/min) to choose.
+- HOME, UNLOCK, RESET, STOP JOG.
+- SET ZERO: the current position becomes the work origin.
+- LASER 2 %: low-power pointer to place the material (power set in
+  SETTINGS).
+
+### JOB
+
+- MENU: Library (programs stored on the phone), Import from phone
+  (file picker), Received from remote (LaserGRBL or browser), Recent
+  files. Accepted: .nc, .gcode, .gc, .ngc, .g, .tap, .cnc, .txt.
+- Program analysis: bounds, estimated time, warnings (unknown
+  commands, out of travel…).
+- Preview: full-screen in landscape, zoom, mm grid, engraved part
+  drawn as the job runs, laser head position.
+- FRAME: traces the program outline at low power. CENTER: moves the
+  head to the center of the program.
+- Air (M8) and Dry run (laser off) options.
+- START / PAUSE / RESUME / STOP, progress, elapsed and remaining time.
+- Realtime overrides: SPEED and POWER -10 % / 100 % / +10 %.
+- Recovery: after a USB disconnection or a lost `ok` (job ERROR), PLAY
+  offers RESUME from the last acknowledged line, Restart or Cancel.
+  A job is never resumed automatically.
+- End of job notification and sound.
+
+### REMOTE
+
+**GRBL server (LaserGRBL, LightBurn)**: Telnet 2323, and optionally
+WebSocket 8181 (LaserGRBL "LaserWebESP8266"). Any GRBL sender with a raw
+TCP or WebSocket connection works.
+
+- RECEIVE mode: the PC sends the program, LaserDroid stores it (JOB,
+  Received from remote) and loads it; you start and follow the job on
+  the phone. Jog / Unlock from the PC can be relayed.
+- BRIDGE mode: the PC drives the machine through the phone; phone
+  controls are locked meanwhile. Feed hold if the PC is lost while
+  moving (option). DISCONNECT PC button.
+
+**Live followup (browser)**: web page on `http://<phone>:8080`, protected
+by a 6-digit access key (NEW ACCESS KEY to change it). The address and
+key are shown at the top of REMOTE.
+
+- Page: machine state, position, job name, progress bar, elapsed and
+  remaining time, live preview of the program with the engraved part,
+  machine usage and maintenance counters, PAUSE and STOP (resume stays
+  on the phone).
+- Camera: NONE (followup without camera), BACK or FRONT; resolution
+  640x480 / 1280x720, 5 / 10 / 15 fps, rotation in the browser,
+  exposure (-2..+2 EV, less laser glare). The camera runs only while a
+  browser watches.
+- Option: send G-code files from the browser (button or drag and drop).
+  The file is stored and loaded (READY), never started.
+- Option: phone statistics on the page (RAM, CPU, temperatures of the
+  phone and of LaserDroid, camera resolution and frame rate; some
+  values need root on recent Android).
+
+Never point the camera at the laser beam or its direct reflection.
+
+### MACHINE
+
+- GRBL console: DETECT, STATUS (`?`), `$$` (settings), `$I` (build
+  info), free commands, CLEAR. GRBL error and alarm codes are shown with
+  their text.
+- STATS: laser time, job time, jobs completed, lens cleaning and belts
+  check reminders (confirmed once serviced).
+- Log of the app (level set in SETTINGS).
+
+### SETTINGS
+
+- Low laser power for FRAME and the LASER button (% of `$30`), FRAME /
+  CENTER speed.
+- Z axis (Z+ / Z- in JOG, Z in SET ZERO).
+- Fast streaming (character counting): fills the GRBL buffer, smoother
+  raster engraving. Off: send/response, one line at a time.
+- Check machine limits (`$130` / `$131`): START, FRAME and CENTER are
+  refused when the program leaves the machine travel.
+- Icons only on buttons (smaller buttons).
+- Start LaserDroid when the phone starts; use LaserDroid as home screen.
+- Dedicated mode (kiosk): the phone stays locked on LaserDroid (no
+  status bar, no lock screen, no other app; power menu kept). Needs a
+  PC once, on a phone without account:
+  `adb shell dpm set-device-owner com.laserdroid/.kiosk.KioskAdminReceiver`.
+  Long press on the switch removes the dedicated mode.
+- Shut down the phone after the CNC is disconnected for N minutes
+  (root; warning 1 min before, cancelled if the CNC comes back or a job
+  is active).
+- Log level, notification sounds (TEST).
+- QUIT: in kiosk mode, shuts the phone down (root; otherwise hold the
+  power button); else stops the service and closes the app.
 
 ## Modules
 
@@ -58,16 +137,6 @@ Android, the UI never writes to the USB link directly.
 - An `ok` is not the end of a motion: a job is completed when the
   controller reports Idle after the last acknowledgement.
 - Any change to `core-streaming` must pass its regression tests.
-
-## Kiosk mode (optional)
-
-Once, from a PC, on a phone without any account:
-
-```
-adb shell dpm set-device-owner com.laserdroid/.kiosk.KioskAdminReceiver
-```
-
-Leave it from SETTINGS (switch, long press removes the device owner).
 
 ## Build and tests
 
