@@ -100,6 +100,16 @@ class JobPanelView @JvmOverloads constructor(
             }
         }
 
+        /* Optional: re-fit the preview (same as a double tap). */
+        findViewById<View?>(R.id.buttonPreviewFit)?.setOnClickListener { preview.resetView() }
+
+        /* Landscape shows one info line over the preview: tap to expand. */
+        if (infoText.maxLines == 1) {
+            infoText.setOnClickListener {
+                infoText.maxLines = if (infoText.maxLines == 1) Int.MAX_VALUE else 1
+            }
+        }
+
         openButton.setOnClickListener { onOpenRequested?.invoke() }
         frameButton.setOnClickListener { onFrameRequested?.invoke() }
         centerButton.setOnClickListener { onCenterRequested?.invoke() }

@@ -9,12 +9,29 @@
     android:orientation="vertical"
     android:padding="4dp">
 
-    <com.laserdroid.ui.job.GCodePreviewView
-        android:id="@+id/jobPreview"
+    <!-- Preview: pinch to zoom, drag to pan, FIT or double tap to fit. -->
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:minHeight="120dp" />
+        android:minHeight="120dp">
+
+        <com.laserdroid.ui.job.GCodePreviewView
+            android:id="@+id/jobPreview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <TextView
+            android:id="@+id/buttonPreviewFit"
+            style="@style/LdButton"
+            android:layout_width="52dp"
+            android:layout_height="40dp"
+            android:layout_gravity="start|top"
+            android:layout_margin="4dp"
+            android:textSize="12sp"
+            android:text="@string/job_preview_fit" />
+
+    </FrameLayout>
 
     <TextView
         android:id="@+id/textJobInfo"

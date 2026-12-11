@@ -30,4 +30,8 @@
     <color name="ld_preview_machine">#FF3C3C3C</color>
     <color name="ld_preview_axis">#FF782828</color>
     <color name="ld_preview_head">#FFFF2020</color>
+    <color name="ld_preview_grid">#FF1C1E21</color>
+    <color name="ld_preview_grid_major">#FF2C3035</color>
+    <color name="ld_preview_grid_text">#FF6E7780</color>
+    <color name="ld_overlay">#C0101214</color>
 </resources>

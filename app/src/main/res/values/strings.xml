@@ -17,6 +17,7 @@
     <string name="job_pause">PAUSE</string>
     <string name="job_resume">RESUME</string>
     <string name="job_stop">STOP</string>
+    <string name="job_preview_fit">FIT</string>
     <string name="action_unlock">UNLOCK</string>
     <string name="action_home">HOME</string>
     <string name="action_reset">RESET</string>
