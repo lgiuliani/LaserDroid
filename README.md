@@ -16,7 +16,7 @@ Kotlin, Android 10+ (API 29). Current version: 0.17.9.
   resynchronized instead of blocking the job. After a job ERROR, PLAY
   offers **RESUME** from the last acknowledged line (never automatic).
 - **SERVER**
-  - GRBL server for LaserGRBL / LightBurn (Telnet 23, WebSocket 8181):
+  - GRBL server for LaserGRBL / LightBurn (Telnet 2323, WebSocket 8181):
     RECEIVE (program stored, started on the phone) or BRIDGE mode.
   - **Live followup** (http 8080, access key): state, position,
     progress, times, preview, CNC counters, PAUSE / STOP. Camera:
