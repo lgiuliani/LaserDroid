@@ -231,6 +231,8 @@ class MachineService : Service() {
         val enabled: Boolean = false,
         /** G-code upload from the web page allowed. */
         val webUpload: Boolean = false,
+        /** System statistics on the web page. */
+        val webStats: Boolean = false,
         val port: Int? = null,
         val viewers: Int = 0,
         val running: Boolean = false,
@@ -240,6 +242,7 @@ class MachineService : Service() {
 
     private lateinit var cameraStreamer: CameraStreamer
     private lateinit var liveServer: LiveStreamServer
+    private lateinit var systemStats: SystemStats
     private var cameraStopJob: Job? = null
     private var appliedCamera: CameraStreamer.Config? = null
     /** Live camera enabled and promoted (foreground type camera). */
@@ -294,6 +297,7 @@ class MachineService : Service() {
         )
 
         cameraStreamer = CameraStreamer(applicationContext) { message -> logBook.info(message) }
+        systemStats = SystemStats(applicationContext) { message -> logBook.info(message) }
         liveServer = LiveStreamServer(
             port = LIVE_PORT,
             frames = cameraStreamer,
@@ -301,6 +305,7 @@ class MachineService : Service() {
             page = { LiveStreamPage.HTML },
             preview = { buildPreviewJson() },
             previewBinary = { buildPreviewBinary() },
+            stats = { buildStatsJson() },
             control = { action -> webControl(action) },
             accessKey = { settings.value.cameraKey },
             scope = serviceScope,
@@ -341,6 +346,7 @@ class MachineService : Service() {
         remoteManager.close()
         liveServer.stop()
         cameraStreamer.stop()
+        systemStats.close()
         releaseRemoteLocks()
         closeMachineBackend("Service stopped")
         releaseJobWakeLock()
@@ -1380,7 +1386,7 @@ class MachineService : Service() {
             logBook.info("Live camera off.")
         }
 
-        if (!value.cameraEnabled && !value.webUploadEnabled) {
+        if (!value.cameraEnabled && !value.webUploadEnabled && !value.webStatsEnabled) {
             if (liveServer.state.value !is ServerState.Stopped) {
                 liveServer.stop()
                 logBook.info("Web page off.")
@@ -1450,6 +1456,7 @@ class MachineService : Service() {
         _cameraStatus.value = CameraStatus(
             enabled = settings.value.cameraEnabled,
             webUpload = settings.value.webUploadEnabled,
+            webStats = settings.value.webStatsEnabled,
             port = (state as? ServerState.Listening)?.port,
             viewers = liveServer.viewerCount,
             running = cameraStreamer.isRunning,
@@ -1541,6 +1548,7 @@ class MachineService : Service() {
             append(",\"rotation\":").append(settings.value.cameraRotation)
             append(",\"camera\":").append(settings.value.cameraEnabled)
             append(",\"upload\":").append(settings.value.webUploadEnabled)
+            append(",\"stats\":").append(settings.value.webStatsEnabled)
             append(",\"line\":").append(job.currentLine?.toString() ?: "null")
             append(",\"previewId\":").append(
                 LiveStreamServer.jsonString(job.analysis?.let { previewIdOf(it) })
@@ -1589,6 +1597,22 @@ class MachineService : Service() {
         val bytes = PreviewJson.encodeBinary(reduced, bounds?.minX, bounds?.minY, bounds?.maxX, bounds?.maxY)
         webPreviewBinaryCache = analysis to bytes
         return bytes
+    }
+
+    /* System statistics for the web page (SETTINGS option), null when off. */
+    private fun buildStatsJson(): String? {
+        if (!settings.value.webStatsEnabled) return null
+        val value = settings.value
+        return systemStats.json(
+            SystemStats.Camera(
+                enabled = value.cameraEnabled,
+                running = cameraStreamer.isRunning,
+                size = cameraStreamer.activeSize,
+                mode = cameraStreamer.activeMode,
+                viewers = liveServer.viewerCount
+            ),
+            cameraStreamer.frameNumber()
+        )
     }
 
     /** Web page commands: pause and stop only, resuming stays on the phone. */

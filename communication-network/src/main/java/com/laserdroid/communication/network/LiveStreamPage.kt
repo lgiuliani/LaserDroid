@@ -88,6 +88,11 @@ object LiveStreamPage {
   #drop { display: none; position: fixed; inset: 0; z-index: 10; align-items: center; justify-content: center;
           background: rgba(16, 18, 20, .85); border: 4px dashed #ff7a1a; font-size: 1.6em; font-weight: bold; }
   #drop.on { display: flex; }
+  main { position: relative; }
+  #stats { display: none; position: absolute; top: 6px; left: 6px; z-index: 5; padding: 6px 10px;
+           background: rgba(16, 18, 20, .82); border-radius: 8px; font: .85em/1.45 monospace;
+           white-space: pre; pointer-events: none; }
+  #stats .hot { color: #ffb300; } #stats .alarm { color: #e53935; font-weight: bold; }
 </style>
 </head>
 <body>
@@ -103,6 +108,7 @@ object LiveStreamPage {
   <a href="logout">forget key</a>
 </header>
 <main>
+  <div id="stats"></div>
   <div id="videoPane" class="pane"><img id="video" alt="camera"></div>
   <div id="previewPane" class="pane"><canvas id="preview"></canvas></div>
 </main>
@@ -269,6 +275,7 @@ object LiveStreamPage {
       if ((s.rotation || 0) !== rotation) { rotation = s.rotation || 0; fitVideo(); }
       setCamera(s.camera !== false);
       setUpload(!!s.upload);
+      setStats(!!s.stats);
       if (s.previewId == null) { preview = null; previewId = null; }
       else if (s.previewId !== previewId) loadPreview(s.previewId);
       draw();
@@ -288,6 +295,36 @@ object LiveStreamPage {
       .then(function (res) { notice.textContent = res.ok ? '' : res.error; refresh(); })
       .catch(function () { notice.textContent = 'Command failed'; });
   }
+  // ---------- System statistics (option in SETTINGS on the phone) ----------
+  var statsBox = document.getElementById('stats'), statsTimer = null;
+  function setStats(on) {
+    if (on === (statsTimer !== null)) return;
+    statsBox.style.display = on ? 'block' : 'none';
+    if (on) { loadStats(); statsTimer = setInterval(loadStats, 2000); }
+    else { clearInterval(statsTimer); statsTimer = null; }
+  }
+  function v(x, unit, digits) { return x == null ? 'n/a' : x.toFixed(digits == null ? 0 : digits) + unit; }
+  function temp(t, hot, alarm) {
+    if (t == null) return 'n/a';
+    var cls = t >= alarm ? 'alarm' : (t >= hot ? 'hot' : '');
+    return '<span class="' + cls + '">' + t.toFixed(1) + ' °C</span>';
+  }
+  function loadStats() {
+    fetch(url('stats')).then(function (r) { return r.ok ? r.json() : null; }).then(function (x) {
+      if (!x) return;
+      var c = x.camera, cam = !c.enabled ? 'off' : (!c.running ? 'idle' :
+        (c.size || '?') + ' ' + (c.mode || '') + ' · ' + v(c.fps, ' fps', 1) + ' · ' + c.viewers + ' viewer(s)');
+      statsBox.innerHTML =
+        'LaserDroid  RAM ' + v(x.appPssMb, ' MB') + '   CPU ' + v(x.appCpu, ' %') + ' (of 1 core)\n' +
+        'Phone       RAM ' + v(x.ramAvailMb, '') + ' / ' + v(x.ramTotalMb, ' MB') + ' free' +
+          (x.lowMemory ? ' <span class="alarm">LOW</span>' : '') +
+          '   CPU ' + v(x.phoneCpu, ' %') + ' (' + x.cores + ' cores)\n' +
+        'Temp        battery ' + temp(x.batteryTemp, 40, 45) + '   SoC ' + temp(x.socTemp, 70, 85) + '\n' +
+        'Battery     ' + v(x.batteryLevel, ' %') + (x.charging ? ' charging' : '') + '\n' +
+        'Camera      ' + cam;
+    }).catch(function () { });
+  }
+
   // ---------- G-code upload (option in SETTINGS on the phone) ----------
   var uploadOn = false, sending = false, dragDepth = 0;
   var sendBtn = document.getElementById('sendBtn');
