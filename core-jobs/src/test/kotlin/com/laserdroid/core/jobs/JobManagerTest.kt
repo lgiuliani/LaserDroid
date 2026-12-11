@@ -42,6 +42,7 @@ class JobManagerTest {
         @Volatile var ackDelayMillis = 2L
         @Volatile var rejectAt: Int? = null
         @Volatile var disconnectAt: Int? = null
+        @Volatile var timeoutAt: Int? = null
         @Volatile private var busyPolls = 0
 
         override suspend fun connect() = Unit
@@ -63,6 +64,9 @@ class JobManagerTest {
             delay(ackDelayMillis)
             if (number == rejectAt) {
                 return CommandResult.Rejected(20)
+            }
+            if (number == timeoutAt) {
+                return CommandResult.Timeout
             }
             if (number == disconnectAt) {
                 state.value = MachineState.Disconnected
@@ -354,6 +358,22 @@ class JobManagerTest {
         assertEquals(31L, f.jobs.snapshot.value.currentLine)
         assertIs<JobStartResult.Rejected>(f.jobs.start(laserOff = true))
         assertTrue(f.controller.commands.isEmpty())
+    }
+
+    @Test
+    fun `lost acknowledgement leaves the job resumable`() = runBlocking<Unit> {
+        val f = fixture()
+        f.controller.timeoutAt = 30
+        f.jobs.load(TextGCodeSource("job.nc", program(200)))
+        f.jobs.start(laserOff = true)
+        f.waitForState(JobState.ERROR)
+        waitUntil { !f.machine.snapshot.value.jobActive }
+        f.controller.timeoutAt = null
+
+        assertTrue(f.jobs.snapshot.value.isRecoverable)
+        assertIs<JobStartResult.Rejected>(f.jobs.start(laserOff = true))
+        assertIs<JobStartResult.Started>(f.jobs.recover(RecoveryMode.RESUME, laserOff = true))
+        f.waitForState(JobState.COMPLETED)
     }
 
     @Test

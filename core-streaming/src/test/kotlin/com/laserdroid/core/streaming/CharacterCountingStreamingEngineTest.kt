@@ -8,6 +8,7 @@ import com.laserdroid.core.gcode.GCodeNormalizer
 import com.laserdroid.simulator.FakeSerialTransport
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
@@ -147,6 +148,32 @@ class CharacterCountingStreamingEngineTest {
         assertIs<StreamingState.Failed>(result)
         assertEquals(StreamingFailure.Timeout, result.reason)
         assertEquals(1L, result.lineNumber)
+        controller.close()
+    }
+
+    @Test
+    fun `lost ok while GRBL reports Idle is resynchronized`() = runBlocking {
+        val transport = FakeSerialTransport()
+        transport.timeoutAtCommand = 5
+        val controller = GrblController(transport, stalledIdleMillis = 300)
+        controller.connect()
+        // Default 30 s inactivity timeout: only the Idle detection can end it.
+        val engine = CharacterCountingStreamingEngine(controller)
+
+        val run = async { engine.execute(program(200).asSequence(), 200) }
+        val reports = launch {
+            while (true) {
+                transport.emitIncomingText("<Idle|MPos:0.000,0.000,0.000|FS:0,0>\r\n")
+                delay(50)
+            }
+        }
+        val result = withTimeout(5_000) { run.await() }
+        reports.cancel()
+
+        assertIs<StreamingState.Completed>(result)
+        assertEquals(200, result.commandsSent)
+        assertEquals(200, transport.simulator.receivedCommands.size)
+        assertEquals(1, controller.lostAcknowledgements)
         controller.close()
     }
 

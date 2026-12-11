@@ -39,12 +39,22 @@ class UsbSerialTransport(
             Flow<ByteArray>
         get() = _incomingData
 
+    /** Received chunks lost because the collector lagged (diagnostic). */
+    @Volatile
+    var droppedChunks = 0
+        private set
+
     init {
         connection.onDataReceived = { data ->
 
-            _incomingData.tryEmit(
-                data.copyOf()
-            )
+            if (!_incomingData.tryEmit(data.copyOf())) {
+                // Collector too slow: answers ("ok") are lost.
+                droppedChunks++
+                android.util.Log.e(
+                    "LaserDroid",
+                    "USB receive buffer full: ${data.size} bytes dropped (total $droppedChunks chunks)"
+                )
+            }
         }
 
         connection.onConnectionError = {

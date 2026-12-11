@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
 package com.laserdroid.controllers.grbl
 
 import com.laserdroid.communication.api.ConnectionState
@@ -29,6 +31,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -48,7 +52,19 @@ import kotlin.time.Duration.Companion.milliseconds
  * Call [close] when the controller is discarded.
  */
 class GrblController(
-    private val transport: SerialTransport
+    private val transport: SerialTransport,
+    /**
+     * Streamed lines: GRBL reporting Idle for this long (plus the
+     * G4 dwells in flight: GRBL is Idle during a dwell) while
+     * answers are still awaited means those "ok" were lost: an
+     * Idle GRBL has executed every complete line it received
+     * (measured: head at the last sent line). The lines in flight
+     * are then counted as acknowledged and the stream goes on
+     * ([lostAcknowledgements] counts them). Without this, lost
+     * "ok" accumulate until the character counting believes the
+     * GRBL buffer full and the job stalls.
+     */
+    private val stalledIdleMillis: Long = DEFAULT_STALLED_IDLE_MILLIS
 ) : CncController {
 
     companion object {
@@ -60,6 +76,21 @@ class GrblController(
         const val DEFAULT_COMMAND_TIMEOUT_MILLIS = 2_000L
 
         private const val RESPONSE_POLL_MILLIS = 50L
+
+        const val DEFAULT_STALLED_IDLE_MILLIS = 1_500L
+
+        private const val TRAFFIC_ENTRIES = 48
+
+        private val DWELL = Regex("""(?<![A-Z0-9.])G0*4(?![0-9.])""")
+        private val DWELL_SECONDS = Regex("""P\s*([0-9]*\.?[0-9]+)""")
+
+        /** Duration of a "G4 Pseconds" line in ms, 0 for any other line. */
+        internal fun dwellMillis(command: String): Long {
+            val upper = command.uppercase()
+            if (!DWELL.containsMatchIn(upper)) return 0L
+            val seconds = DWELL_SECONDS.find(upper)?.groupValues?.get(1)?.toDoubleOrNull() ?: return 0L
+            return (seconds * 1_000.0).toLong().coerceAtLeast(0L)
+        }
     }
 
     /*
@@ -68,6 +99,43 @@ class GrblController(
      */
     @Volatile
     private var lastReceiveMillis = 0L
+
+    /*
+     * Last streamed lines and GRBL answers, for the log of a job
+     * error (lost "ok" diagnosis). Guarded by itself.
+     */
+    private val traffic = ArrayDeque<String>()
+
+    private fun trace(entry: String) {
+        val stamp = nowMillis() % 100_000L
+        synchronized(traffic) {
+            traffic.addLast("$stamp $entry")
+            while (traffic.size > TRAFFIC_ENTRIES) traffic.removeFirst()
+        }
+    }
+
+    @Volatile
+    private var lastStatusLine: String? = null
+
+    /**
+     * Last lines sent ("> ") and answers received ("< "), oldest
+     * first, with ms stamps; status reports left out except the last.
+     */
+    fun recentTraffic(): List<String> =
+        synchronized(traffic) { traffic.toList() } + "last status ${lastStatusLine ?: "-"}"
+
+    /** Called (stream coroutine) at each resynchronization with the number of lost "ok". */
+    @Volatile
+    var onLostAcknowledgements: ((Int) -> Unit)? = null
+
+    /** Streamed lines acknowledged by resynchronization (lost "ok"), since creation. */
+    @Volatile
+    var lostAcknowledgements = 0
+        private set
+
+    /* Since when status reports say Idle without interruption; 0: not Idle. */
+    @Volatile
+    private var idleSinceMillis = 0L
 
     private fun nowMillis(): Long = System.nanoTime() / 1_000_000L
 
@@ -385,6 +453,8 @@ class GrblController(
                     lineBuffer.append(data)
 
                 completedLines.forEach { line ->
+                    // Status reports (5+/s) would flush the useful lines.
+                    if (line.startsWith("<")) lastStatusLine = line else trace("< $line")
                     handleResponse(
                         parser.parse(line)
                     )
@@ -560,6 +630,12 @@ class GrblController(
                     status.state
                 )
             }
+        }
+
+        if (mapMachineState(status.state) == MachineState.Idle) {
+            if (idleSinceMillis == 0L) idleSinceMillis = nowMillis()
+        } else {
+            idleSinceMillis = 0L
         }
 
         status.overrides?.let { values ->
@@ -818,6 +894,9 @@ class GrblController(
 
         /* Guarded by streamLock. */
         private var sent = 0
+
+        /* G4 dwell (ms) of each unanswered line, oldest first. Guarded by streamLock. */
+        private val dwellsInFlight = ArrayDeque<Long>()
         private var answered = 0
         private var closed = false
 
@@ -829,11 +908,38 @@ class GrblController(
          */
         fun discardOutstanding() {
             answered = sent
+            dwellsInFlight.clear()
+        }
+
+        /*
+         * GRBL idle with lines unanswered: their "ok" were lost.
+         * Counts them as acknowledged (one result each, in order).
+         */
+        fun resynchronize(): Boolean {
+            val missing = synchronized(streamLock) {
+                val count = (sent - answered).coerceAtLeast(0)
+                answered = sent
+                dwellsInFlight.clear()
+                count
+            }
+            if (missing == 0) return false
+            lostAcknowledgements += missing
+            trace("resync: $missing lost ok")
+            runCatching { onLostAcknowledgements?.invoke(missing) }
+            repeat(missing) { results.trySend(CommandResult.Acknowledged) }
+            return true
         }
 
         /* Called with streamLock held. */
         fun deliverAnswer(result: CommandResult) {
+            if (answered >= sent && result == CommandResult.Acknowledged) {
+                // Late "ok" of a resynchronized line: must not free
+                // room for a line GRBL has not answered yet.
+                trace("late ok ignored")
+                return
+            }
             answered++
+            dwellsInFlight.removeFirstOrNull()
             results.trySend(result)
         }
 
@@ -841,7 +947,9 @@ class GrblController(
             synchronized(streamLock) {
                 check(!closed) { "Line stream closed" }
                 sent++
+                dwellsInFlight.addLast(dwellMillis(command))
             }
+            trace("> $command")
             transport.write("$command\n".encodeToByteArray())
         }
 
@@ -850,8 +958,17 @@ class GrblController(
         ): CommandResult {
             val startedAtMillis = nowMillis()
             while (true) {
-                val result = withTimeoutOrNull(RESPONSE_POLL_MILLIS.milliseconds) {
-                    results.receive()
+                /*
+                 * select, not withTimeoutOrNull { receive() }: a
+                 * timeout racing with the delivery cancels receive()
+                 * after it took the element, which is then LOST
+                 * (prompt cancellation). That was the lost "ok":
+                 * about one per 10 000 lines, more often while GRBL
+                 * is slow to answer (end of row moves).
+                 */
+                val result = select<CommandResult?> {
+                    results.onReceive { it }
+                    onTimeout(RESPONSE_POLL_MILLIS) { null }
                 }
                 if (result != null) {
                     return result
@@ -863,9 +980,18 @@ class GrblController(
                 if (transport.connectionState.value != ConnectionState.Connected) {
                     return CommandResult.Disconnected
                 }
+                val now = nowMillis()
                 val lastActivity = maxOf(startedAtMillis, lastReceiveMillis)
-                if (nowMillis() - lastActivity >= inactivityTimeoutMillis) {
+                if (now - lastActivity >= inactivityTimeoutMillis) {
                     return CommandResult.Timeout
+                }
+                /* Lost "ok": GRBL idle while a streamed line is unanswered. */
+                val idleSince = idleSinceMillis
+                /* GRBL reports Idle during a G4 dwell: allow the dwells in flight. */
+                val dwells = synchronized(streamLock) { dwellsInFlight.sum() }
+                if (idleSince != 0L && now - maxOf(idleSince, startedAtMillis) >= stalledIdleMillis + dwells) {
+                    /* Nothing to resynchronize: unknown stall, fail (resumable) rather than hang. */
+                    if (!resynchronize()) return CommandResult.Timeout
                 }
             }
         }

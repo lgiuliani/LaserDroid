@@ -530,6 +530,13 @@ class MachineService : Service() {
 
             usbTransport = transport
             grblController = controller
+            controller.onLostAcknowledgements = { count ->
+                // Kept whatever the log level: lines assumed executed.
+                logBook.error(
+                    "Lost ok: $count line(s) assumed executed (GRBL idle), " +
+                            "last sent line ${jobSnapshot.value.currentLine ?: "?"}"
+                )
+            }
             machineManager = manager
             connectedDeviceId = device.deviceId
 
@@ -770,11 +777,22 @@ class MachineService : Service() {
             }
             JobState.COMPLETED -> {
                 logBook.info("JOB COMPLETED$message")
+                // Kept whatever the log level: lost "ok" diagnosis.
+                grblController?.lostAcknowledgements?.takeIf { it > 0 }?.let {
+                    logBook.error("Job completed; lost ok resynced since connection: $it")
+                }
                 soundPlayer.play(SoundPlayer.Sound.JOB_DONE)
                 notifyJobFinished("Job completed", job)
             }
             JobState.ERROR -> {
                 logBook.error("JOB ERROR$message")
+                // Diagnostic of lost "ok": kept in the log whatever its level.
+                logBook.error(
+                    "  sent ${job.commandsSent}, acknowledged ${job.commandsAcknowledged}, " +
+                            "USB chunks dropped ${usbTransport?.droppedChunks ?: "n/a"}, " +
+                            "lost ok resynced ${grblController?.lostAcknowledgements ?: "n/a"}"
+                )
+                grblController?.recentTraffic()?.forEach { logBook.error("  $it") }
                 soundPlayer.play(SoundPlayer.Sound.ERROR)
                 notifyJobFinished("Job failed", job)
             }
@@ -1330,7 +1348,8 @@ class MachineService : Service() {
         val state = jobSnapshot.value.state
         val reason = when {
             state.isActive -> "a job is running"
-            state == JobState.DISCONNECTED || state == JobState.RECOVERY_REQUIRED ->
+            state == JobState.DISCONNECTED || state == JobState.RECOVERY_REQUIRED ||
+                    jobSnapshot.value.isRecoverable ->
                 "the current job can still be restarted"
             else -> return true
         }
