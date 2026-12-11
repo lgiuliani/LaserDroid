@@ -2100,13 +2100,19 @@ class MainActivity : Activity() {
         cameraSwitch.isChecked = settings.webMonitorEnabled || settings.cameraEnabled
         webUploadSwitch.isChecked = settings.webUploadEnabled
         webStatsSwitch.isChecked = settings.webStatsEnabled
+        val noCamera = settings.cameraNone || (settings.webMonitorEnabled && !settings.cameraEnabled)
         cameraFacingChips.selectValue(
             when {
-                settings.cameraNone || (settings.webMonitorEnabled && !settings.cameraEnabled) -> CAMERA_NONE
+                noCamera -> CAMERA_NONE
                 settings.cameraBack -> CAMERA_BACK
                 else -> CAMERA_FRONT
             }
         )
+        // Camera NONE: resolution, fps, rotation and exposure greyed out.
+        listOf(cameraQualityChips, cameraFpsChips, cameraRotationChips, cameraExposureChips).forEach {
+            it.isEnabled = !noCamera
+            it.alpha = if (noCamera) 0.35f else 1f
+        }
         cameraQualityChips.selectValue(if (settings.cameraHd) 1.0 else 0.0)
         cameraFpsChips.selectValue(settings.cameraFps.toDouble())
         cameraRotationChips.selectValue(settings.cameraRotation.toDouble())

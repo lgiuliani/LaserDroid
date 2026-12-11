@@ -64,15 +64,16 @@ key are shown at the top of REMOTE.
   remaining time, live preview of the program with the engraved part,
   machine usage and maintenance counters, PAUSE and STOP (resume stays
   on the phone).
-- Camera: NONE (followup without camera), BACK or FRONT; resolution
+- Camera: NONE (followup without camera, camera settings greyed out),
+  BACK or FRONT; resolution
   640x480 / 1280x720, 5 / 10 / 15 fps, rotation in the browser,
   exposure (-2..+2 EV, less laser glare). The camera runs only while a
   browser watches.
 - Option: send G-code files from the browser (button or drag and drop).
   The file is stored and loaded (READY), never started.
-- Option: phone statistics on the page (RAM, CPU, temperatures of the
-  phone and of LaserDroid, camera resolution and frame rate; some
-  values need root on recent Android).
+- Option: phone statistics on the page: RAM, CPU and memory of
+  LaserDroid, battery level and temperature, camera resolution and
+  frame rate. Phone CPU load and SoC temperature need root (see below).
 
 Never point the camera at the laser beam or its direct reflection.
 
@@ -107,6 +108,20 @@ Never point the camera at the laser beam or its direct reflection.
 - Log level, notification sounds (TEST).
 - QUIT: in kiosk mode, shuts the phone down (root; otherwise hold the
   power button); else stops the service and closes the app.
+
+## What needs root
+
+LaserDroid works without root. Root (`su`, e.g. Magisk) is used only for:
+
+| Function | Without root |
+|---|---|
+| Automatic shutdown after the CNC is disconnected (SETTINGS) | Not available: an error is logged at the end of the countdown |
+| QUIT in kiosk mode: shut the phone down | Message: hold the power button |
+| Web page statistics: phone CPU load and SoC temperature | Shown as unavailable; the other values work |
+
+Root access is asked when the automatic shutdown is chosen, so that the
+grant prompt is answered at that moment. Kiosk mode does not need root
+(device owner, set once with adb).
 
 ## Modules
 
