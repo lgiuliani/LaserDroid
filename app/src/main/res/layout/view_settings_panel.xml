@@ -164,6 +164,16 @@
             android:textColor="@color/ld_text_secondary"
             android:textSize="11sp" />
 
+        <!-- Display: icon buttons without text, smaller buttons. -->
+        <Switch
+            android:id="@+id/switchIconOnly"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:paddingStart="6dp"
+            android:text="@string/settings_icon_only"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
         <TextView
             style="@style/LdLabel"
             android:layout_width="match_parent"

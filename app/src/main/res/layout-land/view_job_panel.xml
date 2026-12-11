@@ -2,8 +2,8 @@
 
 <!--
     Job page, landscape: the preview fills the whole page, the controls
-    are drawn over it. Left: MENU (open, recent, center), FRAME, dry run,
-    air. Right: speed / power -10 +10 (long press = 100 %),
+    are drawn over it. Left: MENU (open, recent files), FRAME, CENTER,
+    dry run, air. Right: speed / power -10 +10 (long press = 100 %),
     START / PAUSE / RESUME (one button), STOP. Double tap re-fits. Top: program info
     (tap to expand). Bottom: job status and progress.
     The preview padding keeps the first fit clear of the side columns;
@@ -26,6 +26,7 @@
 
     <!-- Left column -->
     <LinearLayout
+        android:id="@+id/jobLeftColumn"
         android:layout_width="104dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
@@ -57,6 +58,19 @@
             android:drawablePadding="0dp"
             android:drawableTop="@drawable/ic_frame"
             android:text="@string/job_frame" />
+
+        <TextView
+            android:id="@+id/buttonJobCenter"
+            style="@style/LdButton"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginBottom="4dp"
+            android:paddingTop="1dp"
+            android:paddingBottom="1dp"
+            android:drawablePadding="0dp"
+            android:drawableTop="@drawable/ic_center"
+            android:text="@string/job_center" />
 
         <!-- Dry run (laser off) and air assist. -->
         <Switch
@@ -112,6 +126,7 @@
 
     <!-- Job status and progress. -->
     <LinearLayout
+        android:id="@+id/jobStatusOverlay"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
@@ -150,6 +165,7 @@
 
     <!-- Right column -->
     <LinearLayout
+        android:id="@+id/jobRightColumn"
         android:layout_width="128dp"
         android:layout_height="match_parent"
         android:layout_gravity="end"

@@ -11,6 +11,7 @@ import android.content.ComponentName
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
@@ -61,6 +62,7 @@ import com.laserdroid.service.LogLevel
 import com.laserdroid.service.MachineService
 import com.laserdroid.service.MachineServiceConnection
 import com.laserdroid.ui.common.ChoiceChipsView
+import com.laserdroid.ui.common.IconOnlyMode
 import com.laserdroid.ui.job.JobPanelView
 import com.laserdroid.ui.jog.JogDirection
 import com.laserdroid.ui.jog.JogPanelView
@@ -97,7 +99,6 @@ class MainActivity : Activity() {
         /* JOB menu items. */
         private const val MENU_OPEN = 1
         private const val MENU_RECENT = 2
-        private const val MENU_CENTER = 3
         private const val MENU_RECENT_FIRST = 100
         private const val MAX_RECENT_FILES = 8
 
@@ -174,6 +175,7 @@ class MainActivity : Activity() {
     private lateinit var autoShutdownChips: ChoiceChipsView
     private lateinit var autoShutdownHelpText: TextView
     private lateinit var soundsSwitch: CompoundButton
+    private lateinit var iconOnlySwitch: CompoundButton
     private lateinit var aboutText: TextView
     private lateinit var remoteSwitch: CompoundButton
     private lateinit var remoteModeChips: ChoiceChipsView
@@ -294,6 +296,7 @@ class MainActivity : Activity() {
         configureJogPanel()
         configureJobPanel()
         configureSettings()
+        applyIconOnly(IconOnlyMode.isEnabled(this))
 
         restoreUiState(savedInstanceState)
 
@@ -380,6 +383,7 @@ class MainActivity : Activity() {
         autoShutdownChips = findViewById(R.id.chipsAutoShutdown)
         autoShutdownHelpText = findViewById(R.id.textAutoShutdownHelp)
         soundsSwitch = findViewById(R.id.switchSounds)
+        iconOnlySwitch = findViewById(R.id.switchIconOnly)
         aboutText = findViewById(R.id.textAbout)
         remoteSwitch = findViewById(R.id.switchRemote)
         remoteModeChips = findViewById(R.id.chipsRemoteMode)
@@ -1186,9 +1190,8 @@ class MainActivity : Activity() {
      */
 
     private fun configureJobPanel() {
-        jobPanelView.onMenuRequested = { anchor, canOpen, canCenter ->
-            showJobMenu(anchor, canOpen, canCenter)
-        }
+        jobPanelView.onMenuRequested = { anchor -> showJobMenu(anchor) }
+        jobPanelView.onCenterRequested = { moveToJobCenter() }
         jobPanelView.onFrameRequested = { startFraming() }
         jobPanelView.onStartRequested = { laserOff ->
             when {
@@ -1613,11 +1616,8 @@ class MainActivity : Activity() {
             .show()
     }
 
-    /*
-     * JOB menu: Open (sources), recent library files when there are
-     * some, and CENTER (move to the job center).
-     */
-    private fun showJobMenu(anchor: View, canOpen: Boolean, canCenter: Boolean) {
+    /* JOB menu: Open (sources) and recent library files when there are some. */
+    private fun showJobMenu(anchor: View) {
         val service = machineService
         val recent = service?.libraryFiles()
             ?.sortedByDescending { it.lastModified() }
@@ -1625,19 +1625,16 @@ class MainActivity : Activity() {
             .orEmpty()
 
         val popup = PopupMenu(this, anchor)
-        popup.menu.add(0, MENU_OPEN, 0, "Open…").isEnabled = canOpen
+        popup.menu.add(0, MENU_OPEN, 0, "Open…")
         if (recent.isNotEmpty() && service != null) {
             val sub = popup.menu.addSubMenu(0, MENU_RECENT, 1, "Recent files")
-            sub.item.isEnabled = canOpen
             recent.forEachIndexed { index, file ->
                 sub.add(0, MENU_RECENT_FIRST + index, index, file.name)
             }
         }
-        popup.menu.add(0, MENU_CENTER, 2, "Move to center").isEnabled = canCenter
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 MENU_OPEN -> showOpenDialog()
-                MENU_CENTER -> moveToJobCenter()
                 MENU_RECENT -> return@setOnMenuItemClickListener false
                 else -> {
                     val file = recent.getOrNull(item.itemId - MENU_RECENT_FIRST)
@@ -2006,6 +2003,13 @@ class MainActivity : Activity() {
             val level = LogLevel.entries[value.toInt().coerceIn(0, LogLevel.entries.lastIndex)]
             machineService?.updateSettings { it.copy(logLevel = level) }
         }
+        iconOnlySwitch.isChecked = IconOnlyMode.isEnabled(this)
+        iconOnlySwitch.setOnCheckedChangeListener { _, checked ->
+            if (!displayingSettings) {
+                IconOnlyMode.setEnabled(this, checked)
+                applyIconOnly(checked)
+            }
+        }
         soundsSwitch.setOnCheckedChangeListener { _, checked ->
             if (!displayingSettings) {
                 machineService?.updateSettings { it.copy(soundsEnabled = checked) }
@@ -2357,6 +2361,24 @@ class MainActivity : Activity() {
         jogPanel.setSelectedStep(savedInstanceState.getDouble(SAVED_JOG_STEP, 1.0))
         jobPanelView.isLaserOffChecked = savedInstanceState.getBoolean(SAVED_LASER_OFF, true)
         showPage(savedInstanceState.getInt(SAVED_PAGE, PAGE_JOG))
+    }
+
+    /*
+     * Icons-only option: icon buttons and tabs without text, smaller
+     * navigation bar / rail and JOB buttons.
+     */
+    private fun applyIconOnly(enabled: Boolean) {
+        IconOnlyMode.apply(window.decorView, enabled)
+        jobPanelView.setIconOnly(enabled)
+        val density = resources.displayMetrics.density
+        val navigation = findViewById<View>(R.id.tabJob).parent as? View ?: return
+        val params = navigation.layoutParams
+        if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            params.width = ((if (enabled) 56 else 72) * density).toInt()
+        } else {
+            params.height = ((if (enabled) 44 else 58) * density).toInt()
+        }
+        navigation.layoutParams = params
     }
 
     /*

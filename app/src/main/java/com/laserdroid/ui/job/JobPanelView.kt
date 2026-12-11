@@ -5,6 +5,7 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.CompoundButton
 import android.widget.FrameLayout
 import android.widget.ProgressBar
@@ -31,11 +32,9 @@ class JobPanelView @JvmOverloads constructor(
     defaultStyleAttribute: Int = 0
 ) : FrameLayout(context, attributes, defaultStyleAttribute) {
 
-    /**
-     * Job menu (open, recent files, center), shown by the caller
-     * anchored on [anchor]. Items follow the flags.
-     */
-    var onMenuRequested: ((anchor: View, canOpen: Boolean, canCenter: Boolean) -> Unit)? = null
+    /** Job menu (open, recent files), shown by the caller anchored on [anchor]. */
+    var onMenuRequested: ((anchor: View) -> Unit)? = null
+    var onCenterRequested: (() -> Unit)? = null
     var onStartRequested: ((laserOff: Boolean) -> Unit)? = null
     var onPauseRequested: (() -> Unit)? = null
     var onResumeRequested: (() -> Unit)? = null
@@ -52,8 +51,7 @@ class JobPanelView @JvmOverloads constructor(
     /* Dry run: the job runs with the laser off. */
     private val laserOffCheck: CompoundButton
     private val menuButton: View
-    private var canOpen = false
-    private var canCenter = false
+    private val centerButton: View
     private val startButton: TextView
     private val frameButton: View
     private val airSwitch: CompoundButton
@@ -85,6 +83,7 @@ class JobPanelView @JvmOverloads constructor(
         progressBar = findViewById(R.id.progressJob)
         laserOffCheck = findViewById(R.id.checkJobLaserOff)
         menuButton = findViewById(R.id.buttonJobMenu)
+        centerButton = findViewById(R.id.buttonJobCenter)
         startButton = findViewById(R.id.buttonJobStart)
         frameButton = findViewById(R.id.buttonJobFrame)
         airSwitch = findViewById(R.id.switchJobAir)
@@ -120,9 +119,8 @@ class JobPanelView @JvmOverloads constructor(
             }
         }
 
-        menuButton.setOnClickListener { anchor ->
-            onMenuRequested?.invoke(anchor, canOpen, canCenter)
-        }
+        menuButton.setOnClickListener { anchor -> onMenuRequested?.invoke(anchor) }
+        centerButton.setOnClickListener { onCenterRequested?.invoke() }
         frameButton.setOnClickListener { onFrameRequested?.invoke() }
         startButton.setOnClickListener {
             when (startAction) {
@@ -210,7 +208,7 @@ class JobPanelView @JvmOverloads constructor(
 
         val idle = machineState == MachineState.Idle && !framingActive
 
-        canOpen = !state.isActive && state != JobState.LOADING && !framingActive
+        menuButton.isEnabled = !state.isActive && state != JobState.LOADING && !framingActive
         val canStartJob = connected &&
                 state.canStart &&
                 jobSnapshot.analysis != null &&
@@ -241,8 +239,7 @@ class JobPanelView @JvmOverloads constructor(
                 idle &&
                 !state.isActive &&
                 jobSnapshot.analysis != null
-        canCenter = frameButton.isEnabled
-        menuButton.isEnabled = canOpen || canCenter
+        centerButton.isEnabled = frameButton.isEnabled
         airSwitch.isEnabled = !state.isActive
         val pause = pauseButton
         val showResume = state.canResume
@@ -261,6 +258,55 @@ class JobPanelView @JvmOverloads constructor(
         laserOffCheck.isEnabled = !state.isActive
         overrideButtons.forEach { it.isEnabled = connected }
     }
+
+    /*
+     * Icons-only option (SETTINGS): narrower columns in landscape,
+     * shorter labels where a button has no icon. Icon buttons
+     * themselves are handled by IconOnlyMode.
+     */
+    fun setIconOnly(enabled: Boolean) {
+        if (enabled == iconOnly) return
+        iconOnly = enabled
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+
+        val left = findViewById<View?>(R.id.jobLeftColumn)
+        val right = findViewById<View?>(R.id.jobRightColumn)
+        if (left != null && right != null) {
+            val leftWidth = dp(if (enabled) 88 else 104)
+            val rightWidth = dp(if (enabled) 92 else 128)
+            left.layoutParams = left.layoutParams.apply { width = leftWidth }
+            right.layoutParams = right.layoutParams.apply { width = rightWidth }
+            preview.setPaddingRelative(
+                leftWidth + dp(4), preview.paddingTop, rightWidth + dp(4), preview.paddingBottom
+            )
+            listOfNotNull(findViewById<View?>(R.id.jobStatusOverlay), infoText).forEach { overlay ->
+                val params = overlay.layoutParams as ViewGroup.MarginLayoutParams
+                params.marginStart = leftWidth + dp(4)
+                params.marginEnd = rightWidth + dp(if (overlay === infoText) 68 else 4)
+                overlay.layoutParams = params
+            }
+            laserOffCheck.text = if (enabled) "Dry run" else context.getString(R.string.job_dry_run)
+            airSwitch.text = if (enabled) "Air" else context.getString(R.string.job_air)
+            val labels = mapOf(
+                R.id.buttonFeedMinus to (if (enabled) "SPD\n-10" else context.getString(R.string.override_speed_minus)),
+                R.id.buttonFeedPlus to (if (enabled) "SPD\n+10" else context.getString(R.string.override_speed_plus)),
+                R.id.buttonPowerMinus to (if (enabled) "PWR\n-10" else context.getString(R.string.override_power_minus)),
+                R.id.buttonPowerPlus to (if (enabled) "PWR\n+10" else context.getString(R.string.override_power_plus))
+            )
+            labels.forEach { (id, label) -> findViewById<TextView?>(id)?.text = label }
+        }
+
+        /* Portrait: lower button rows. */
+        findViewById<View?>(R.id.jobActionRow)?.let { row ->
+            row.layoutParams = row.layoutParams.apply { height = dp(if (enabled) 44 else 58) }
+        }
+        findViewById<View?>(R.id.jobRunRow)?.let { row ->
+            row.layoutParams = row.layoutParams.apply { height = dp(if (enabled) 52 else 68) }
+        }
+    }
+
+    private var iconOnly = false
 
     /* Leaving pause restarts the laser: ask first (no accidental restart). */
     private fun confirmResume() {

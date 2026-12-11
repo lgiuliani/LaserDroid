@@ -9,6 +9,7 @@
     <string name="override_power_default" formatted="false">POWER\n100%</string>
     <string name="job_air">Air (M8)</string>
     <string name="job_frame">FRAME</string>
+    <string name="job_center">CENTER</string>
     <string name="job_start">START</string>
     <string name="job_dry_run">Dry run (laser off)</string>
     <string name="console_statistics">STATS</string>
@@ -16,6 +17,7 @@
     <string name="job_resume">RESUME</string>
     <string name="job_stop">STOP</string>
     <string name="job_menu">MENU</string>
+    <string name="settings_icon_only">Icons only on buttons (smaller buttons)</string>
     <string name="override_speed_minus" formatted="false">SPEED\n-10%</string>
     <string name="override_speed_plus" formatted="false">SPEED\n+10%</string>
     <string name="override_power_minus" formatted="false">POWER\n-10%</string>

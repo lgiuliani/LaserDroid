@@ -150,6 +150,7 @@
     </LinearLayout>
 
     <LinearLayout
+        android:id="@+id/jobActionRow"
         android:layout_width="match_parent"
         android:layout_height="58dp"
         android:orientation="horizontal">
@@ -172,10 +173,20 @@
             android:drawableTop="@drawable/ic_frame"
             android:text="@string/job_frame" />
 
+        <TextView
+            android:id="@+id/buttonJobCenter"
+            style="@style/LdButton"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:drawableTop="@drawable/ic_center"
+            android:text="@string/job_center" />
+
     </LinearLayout>
 
     <!-- START / PAUSE-RESUME (one toggle button) / STOP. -->
     <LinearLayout
+        android:id="@+id/jobRunRow"
         android:layout_width="match_parent"
         android:layout_height="68dp"
         android:orientation="horizontal">
