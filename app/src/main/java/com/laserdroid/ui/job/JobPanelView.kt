@@ -1,9 +1,11 @@
 package com.laserdroid.ui.job
 
+import android.app.AlertDialog
 import android.content.Context
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.CompoundButton
 import android.widget.FrameLayout
 import android.widget.ProgressBar
@@ -16,6 +18,7 @@ import com.laserdroid.controllers.api.OverrideValues
 import com.laserdroid.core.gcode.GCodeAnalysis
 import com.laserdroid.core.jobs.JobSnapshot
 import com.laserdroid.core.jobs.JobState
+import com.laserdroid.ui.common.IconOnlyMode
 import java.util.Locale
 
 /**
@@ -30,13 +33,14 @@ class JobPanelView @JvmOverloads constructor(
     defaultStyleAttribute: Int = 0
 ) : FrameLayout(context, attributes, defaultStyleAttribute) {
 
-    var onOpenRequested: (() -> Unit)? = null
+    /** Job menu (open, recent files), shown by the caller anchored on [anchor]. */
+    var onMenuRequested: ((anchor: View) -> Unit)? = null
+    var onCenterRequested: (() -> Unit)? = null
     var onStartRequested: ((laserOff: Boolean) -> Unit)? = null
     var onPauseRequested: (() -> Unit)? = null
     var onResumeRequested: (() -> Unit)? = null
     var onStopRequested: (() -> Unit)? = null
     var onFrameRequested: (() -> Unit)? = null
-    var onCenterRequested: (() -> Unit)? = null
 
     /** Realtime speed / laser power override (also during a job). */
     var onOverrideRequested: ((OverrideCommand) -> Unit)? = null
@@ -47,14 +51,21 @@ class JobPanelView @JvmOverloads constructor(
     private val progressBar: ProgressBar
     /* Dry run: the job runs with the laser off. */
     private val laserOffCheck: CompoundButton
-    private val openButton: View
+    private val menuButton: View
+    private val centerButton: View
     private val startButton: TextView
     private val frameButton: View
-    private val centerButton: View
     private val airSwitch: CompoundButton
-    /* PAUSE and RESUME share one toggle button. */
-    private val pauseButton: TextView
+    /* Air switch label and icon outside icons-only mode. */
+    private var airText: CharSequence = ""
+    private var airIcons: Array<android.graphics.drawable.Drawable?> = arrayOfNulls(4)
+    /*
+     * PAUSE and RESUME share one toggle button. Without it (landscape),
+     * START itself becomes START / PAUSE / RESUME.
+     */
+    private val pauseButton: TextView?
     private var pauseShowsResume = false
+    private var startAction = StartAction.START
     private val stopButton: View
     private val feedResetButton: TextView?
     private val powerResetButton: TextView?
@@ -75,39 +86,55 @@ class JobPanelView @JvmOverloads constructor(
         statusText = findViewById(R.id.textJobStatus)
         progressBar = findViewById(R.id.progressJob)
         laserOffCheck = findViewById(R.id.checkJobLaserOff)
-        openButton = findViewById(R.id.buttonJobOpen)
+        menuButton = findViewById(R.id.buttonJobMenu)
+        centerButton = findViewById(R.id.buttonJobCenter)
         startButton = findViewById(R.id.buttonJobStart)
         frameButton = findViewById(R.id.buttonJobFrame)
-        centerButton = findViewById(R.id.buttonJobCenter)
         airSwitch = findViewById(R.id.switchJobAir)
         pauseButton = findViewById(R.id.buttonJobPause)
         stopButton = findViewById(R.id.buttonJobStop)
         feedResetButton = findViewById(R.id.buttonFeedReset)
         powerResetButton = findViewById(R.id.buttonPowerReset)
 
+        /* id, tap command, long press command (back to 100 %). */
         val overrideActions = listOf(
-            R.id.buttonFeedMinus to OverrideCommand.FEED_MINUS_10,
-            R.id.buttonFeedReset to OverrideCommand.FEED_RESET,
-            R.id.buttonFeedPlus to OverrideCommand.FEED_PLUS_10,
-            R.id.buttonPowerMinus to OverrideCommand.SPINDLE_MINUS_10,
-            R.id.buttonPowerReset to OverrideCommand.SPINDLE_RESET,
-            R.id.buttonPowerPlus to OverrideCommand.SPINDLE_PLUS_10
+            Triple(R.id.buttonFeedMinus, OverrideCommand.FEED_MINUS_10, OverrideCommand.FEED_RESET),
+            Triple(R.id.buttonFeedReset, OverrideCommand.FEED_RESET, OverrideCommand.FEED_RESET),
+            Triple(R.id.buttonFeedPlus, OverrideCommand.FEED_PLUS_10, OverrideCommand.FEED_RESET),
+            Triple(R.id.buttonPowerMinus, OverrideCommand.SPINDLE_MINUS_10, OverrideCommand.SPINDLE_RESET),
+            Triple(R.id.buttonPowerReset, OverrideCommand.SPINDLE_RESET, OverrideCommand.SPINDLE_RESET),
+            Triple(R.id.buttonPowerPlus, OverrideCommand.SPINDLE_PLUS_10, OverrideCommand.SPINDLE_RESET)
         )
-        /* Optional views: a layout variant without overrides must not crash. */
-        overrideButtons = overrideActions.mapNotNull { (id, command) ->
+        /* Optional views: landscape has no 100 % buttons (long press -10 / +10). */
+        overrideButtons = overrideActions.mapNotNull { (id, command, reset) ->
             findViewById<View?>(id)?.also { button ->
                 button.setOnClickListener { onOverrideRequested?.invoke(command) }
+                button.setOnLongClickListener {
+                    onOverrideRequested?.invoke(reset)
+                    true
+                }
             }
         }
 
-        openButton.setOnClickListener { onOpenRequested?.invoke() }
-        frameButton.setOnClickListener { onFrameRequested?.invoke() }
-        centerButton.setOnClickListener { onCenterRequested?.invoke() }
-        startButton.setOnClickListener {
-            onStartRequested?.invoke(isLaserOffChecked)
+        /* Landscape shows one info line over the preview: tap to expand. */
+        if (infoText.maxLines == 1) {
+            infoText.setOnClickListener {
+                infoText.maxLines = if (infoText.maxLines == 1) Int.MAX_VALUE else 1
+            }
         }
-        pauseButton.setOnClickListener {
-            if (pauseShowsResume) onResumeRequested?.invoke() else onPauseRequested?.invoke()
+
+        menuButton.setOnClickListener { anchor -> onMenuRequested?.invoke(anchor) }
+        centerButton.setOnClickListener { onCenterRequested?.invoke() }
+        frameButton.setOnClickListener { onFrameRequested?.invoke() }
+        startButton.setOnClickListener {
+            when (startAction) {
+                StartAction.START -> onStartRequested?.invoke(isLaserOffChecked)
+                StartAction.PAUSE -> onPauseRequested?.invoke()
+                StartAction.RESUME -> confirmResume()
+            }
+        }
+        pauseButton?.setOnClickListener {
+            if (pauseShowsResume) confirmResume() else onPauseRequested?.invoke()
         }
         stopButton.setOnClickListener { onStopRequested?.invoke() }
 
@@ -185,34 +212,132 @@ class JobPanelView @JvmOverloads constructor(
 
         val idle = machineState == MachineState.Idle && !framingActive
 
-        openButton.isEnabled = !state.isActive && state != JobState.LOADING && !framingActive
-        startButton.isEnabled = connected &&
+        menuButton.isEnabled = !state.isActive && state != JobState.LOADING && !framingActive
+        val canStartJob = connected &&
                 state.canStart &&
                 jobSnapshot.analysis != null &&
                 idle
-        startButton.text = if (jobSnapshot.isRecoverable) "RECOVER" else "START"
+        val action = when {
+            pauseButton != null -> StartAction.START
+            state.canPause -> StartAction.PAUSE
+            state.canResume -> StartAction.RESUME
+            else -> StartAction.START
+        }
+        startButton.isEnabled = if (action == StartAction.START) canStartJob else connected
+        val startText = when (action) {
+            StartAction.PAUSE -> "PAUSE"
+            StartAction.RESUME -> "RESUME"
+            StartAction.START -> if (jobSnapshot.isRecoverable) "RECOVER" else "START"
+        }
+        if (startButton.text != startText) startButton.text = startText
+        if (action != startAction) {
+            startAction = action
+            startButton.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                0,
+                if (action == StartAction.PAUSE) R.drawable.ic_pause else R.drawable.ic_play,
+                0,
+                0
+            )
+            IconOnlyMode.refresh(startButton)
+        }
         frameButton.isEnabled = connected &&
                 idle &&
                 !state.isActive &&
                 jobSnapshot.analysis != null
         centerButton.isEnabled = frameButton.isEnabled
         airSwitch.isEnabled = !state.isActive
+        val pause = pauseButton
         val showResume = state.canResume
-        if (showResume != pauseShowsResume) {
+        if (pause != null && showResume != pauseShowsResume) {
             pauseShowsResume = showResume
-            pauseButton.text = if (showResume) "RESUME" else "PAUSE"
-            pauseButton.setCompoundDrawablesRelativeWithIntrinsicBounds(
+            pause.text = if (showResume) "RESUME" else "PAUSE"
+            pause.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 0,
                 if (showResume) R.drawable.ic_play else R.drawable.ic_pause,
                 0,
                 0
             )
+            IconOnlyMode.refresh(pause)
         }
-        pauseButton.isEnabled = connected && (state.canPause || state.canResume)
+        pause?.isEnabled = connected && (state.canPause || state.canResume)
         stopButton.isEnabled = connected && (state.isActive || framingActive)
         laserOffCheck.isEnabled = !state.isActive
         overrideButtons.forEach { it.isEnabled = connected }
     }
+
+    /*
+     * Icons-only option (SETTINGS): narrower columns in landscape,
+     * shorter labels where a button has no icon. Icon buttons
+     * themselves are handled by IconOnlyMode.
+     */
+    fun setIconOnly(enabled: Boolean) {
+        if (enabled == iconOnly) return
+        iconOnly = enabled
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+
+        val left = findViewById<View?>(R.id.jobLeftColumn)
+        val right = findViewById<View?>(R.id.jobRightColumn)
+        if (left != null && right != null) {
+            val leftWidth = dp(if (enabled) 88 else 104)
+            val rightWidth = dp(if (enabled) 92 else 128)
+            left.layoutParams = left.layoutParams.apply { width = leftWidth }
+            right.layoutParams = right.layoutParams.apply { width = rightWidth }
+            preview.setPaddingRelative(
+                leftWidth + dp(4), preview.paddingTop, rightWidth + dp(4), preview.paddingBottom
+            )
+            listOfNotNull(findViewById<View?>(R.id.jobStatusOverlay), infoText).forEach { overlay ->
+                val params = overlay.layoutParams as ViewGroup.MarginLayoutParams
+                params.marginStart = leftWidth + dp(4)
+                params.marginEnd = rightWidth + dp(if (overlay === infoText) 68 else 4)
+                overlay.layoutParams = params
+            }
+            laserOffCheck.text = if (enabled) "Dry run" else context.getString(R.string.job_dry_run)
+            val labels = mapOf(
+                R.id.buttonFeedMinus to (if (enabled) "SPD\n-10" else context.getString(R.string.override_speed_minus)),
+                R.id.buttonFeedPlus to (if (enabled) "SPD\n+10" else context.getString(R.string.override_speed_plus)),
+                R.id.buttonPowerMinus to (if (enabled) "PWR\n-10" else context.getString(R.string.override_power_minus)),
+                R.id.buttonPowerPlus to (if (enabled) "PWR\n+10" else context.getString(R.string.override_power_plus))
+            )
+            labels.forEach { (id, label) -> findViewById<TextView?>(id)?.text = label }
+        }
+
+        /* Air switch kept: its icon replaces the text. */
+        if (enabled) {
+            airText = airSwitch.text
+            airIcons = airSwitch.compoundDrawablesRelative.copyOf()
+            airSwitch.text = ""
+            airSwitch.contentDescription = airText
+            airSwitch.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_air, 0, 0, 0)
+            airSwitch.compoundDrawableTintList =
+                android.content.res.ColorStateList.valueOf(context.getColor(R.color.ld_text))
+        } else {
+            airSwitch.text = airText
+            airSwitch.setCompoundDrawablesRelative(airIcons[0], airIcons[1], airIcons[2], airIcons[3])
+        }
+
+        /* Portrait: lower button rows. */
+        findViewById<View?>(R.id.jobActionRow)?.let { row ->
+            row.layoutParams = row.layoutParams.apply { height = dp(if (enabled) 44 else 58) }
+        }
+        findViewById<View?>(R.id.jobRunRow)?.let { row ->
+            row.layoutParams = row.layoutParams.apply { height = dp(if (enabled) 52 else 68) }
+        }
+    }
+
+    private var iconOnly = false
+
+    /* Leaving pause restarts the laser: ask first (no accidental restart). */
+    private fun confirmResume() {
+        AlertDialog.Builder(context)
+            .setTitle("Resume job")
+            .setMessage("Resume the job? The laser restarts where it stopped.")
+            .setPositiveButton("RESUME") { _, _ -> onResumeRequested?.invoke() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private enum class StartAction { START, PAUSE, RESUME }
 
     /*
      * ------------------------------------------------------------

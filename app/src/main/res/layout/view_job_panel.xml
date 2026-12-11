@@ -9,12 +9,19 @@
     android:orientation="vertical"
     android:padding="4dp">
 
-    <com.laserdroid.ui.job.GCodePreviewView
-        android:id="@+id/jobPreview"
+    <!-- Preview: pinch to zoom, drag to pan, double tap to fit. -->
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:minHeight="120dp" />
+        android:minHeight="120dp">
+
+        <com.laserdroid.ui.job.GCodePreviewView
+            android:id="@+id/jobPreview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+    </FrameLayout>
 
     <TextView
         android:id="@+id/textJobInfo"
@@ -140,21 +147,24 @@
             android:textSize="14sp"
             android:textStyle="bold" />
 
+
     </LinearLayout>
 
     <LinearLayout
+        android:id="@+id/jobActionRow"
         android:layout_width="match_parent"
         android:layout_height="58dp"
         android:orientation="horizontal">
 
         <TextView
-            android:id="@+id/buttonJobOpen"
+            android:id="@+id/buttonJobMenu"
             style="@style/LdButton"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:drawableTop="@drawable/ic_folder_open"
-            android:text="@string/job_open" />
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:drawableTop="@drawable/ic_menu"
+            android:text="@string/job_menu" />
 
         <TextView
             android:id="@+id/buttonJobFrame"
@@ -178,6 +188,7 @@
 
     <!-- START / PAUSE-RESUME (one toggle button) / STOP. -->
     <LinearLayout
+        android:id="@+id/jobRunRow"
         android:layout_width="match_parent"
         android:layout_height="68dp"
         android:orientation="horizontal">

@@ -11,6 +11,7 @@ import android.content.ComponentName
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
@@ -29,6 +30,7 @@ import android.widget.CompoundButton
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -55,11 +57,11 @@ import com.laserdroid.core.remote.RemoteMode
 import com.laserdroid.core.remote.RemoteStatus
 import com.laserdroid.kiosk.Kiosk
 import com.laserdroid.service.AppSettings
-import com.laserdroid.service.JobHistoryEntry
 import com.laserdroid.service.LogLevel
 import com.laserdroid.service.MachineService
 import com.laserdroid.service.MachineServiceConnection
 import com.laserdroid.ui.common.ChoiceChipsView
+import com.laserdroid.ui.common.IconOnlyMode
 import com.laserdroid.ui.job.JobPanelView
 import com.laserdroid.ui.jog.JogDirection
 import com.laserdroid.ui.jog.JogPanelView
@@ -92,6 +94,14 @@ class MainActivity : Activity() {
             "com.laserdroid.USB_PERMISSION"
 
         private const val CONTINUOUS_JOG_INTERVAL_MS = 150L
+
+        /* JOB menu items. */
+        private const val MENU_LIBRARY = 1
+        private const val MENU_RECENT = 2
+        private const val MENU_IMPORT = 3
+        private const val MENU_RECEIVED = 4
+        private const val MENU_RECENT_FIRST = 100
+        private const val MAX_RECENT_FILES = 8
 
         private const val SAVED_JOG_SPEED = "laserdroid.saved.jog.speed"
         private const val SAVED_JOG_STEP = "laserdroid.saved.jog.step"
@@ -166,6 +176,7 @@ class MainActivity : Activity() {
     private lateinit var autoShutdownChips: ChoiceChipsView
     private lateinit var autoShutdownHelpText: TextView
     private lateinit var soundsSwitch: CompoundButton
+    private lateinit var iconOnlySwitch: CompoundButton
     private lateinit var aboutText: TextView
     private lateinit var remoteSwitch: CompoundButton
     private lateinit var remoteModeChips: ChoiceChipsView
@@ -286,6 +297,7 @@ class MainActivity : Activity() {
         configureJogPanel()
         configureJobPanel()
         configureSettings()
+        applyIconOnly(IconOnlyMode.isEnabled(this))
 
         restoreUiState(savedInstanceState)
 
@@ -372,6 +384,7 @@ class MainActivity : Activity() {
         autoShutdownChips = findViewById(R.id.chipsAutoShutdown)
         autoShutdownHelpText = findViewById(R.id.textAutoShutdownHelp)
         soundsSwitch = findViewById(R.id.switchSounds)
+        iconOnlySwitch = findViewById(R.id.switchIconOnly)
         aboutText = findViewById(R.id.textAbout)
         remoteSwitch = findViewById(R.id.switchRemote)
         remoteModeChips = findViewById(R.id.chipsRemoteMode)
@@ -1178,14 +1191,9 @@ class MainActivity : Activity() {
      */
 
     private fun configureJobPanel() {
-        jobPanelView.onOpenRequested = { showOpenDialog() }
+        jobPanelView.onMenuRequested = { anchor -> showJobMenu(anchor) }
+        jobPanelView.onCenterRequested = { moveToJobCenter() }
         jobPanelView.onFrameRequested = { startFraming() }
-        jobPanelView.onCenterRequested = {
-            machineService?.moveToJobCenter()?.let {
-                appendLog("Move to center refused: $it")
-                showRefusal("CENTER refused", it)
-            }
-        }
         jobPanelView.onStartRequested = { laserOff ->
             when {
                 machineService?.jobSnapshot?.value?.isRecoverable == true -> showRecoveryDialog()
@@ -1577,36 +1585,50 @@ class MainActivity : Activity() {
      */
 
     /*
-     * OPEN: choose a source first. New sources (web upload, generated
-     * programs) only add a line here.
+     * JOB menu: Library, Import from phone, Received from remote and,
+     * when there are some, recent library files.
      */
-    private fun showOpenDialog() {
+    private fun showJobMenu(anchor: View) {
         val service = machineService
-        if (service == null) {
-            openGCodeFile()
-            return
-        }
-        val files = service.libraryFiles()
+        val files = service?.libraryFiles().orEmpty()
         val received = files.filter { file -> RECEIVED_PREFIXES.any { file.name.startsWith(it) } }
-        val sources = arrayOf(
-            "Library (${files.size})",
-            "Received from PC (${received.size})",
-            "History",
-            "Import from phone…"
-        )
+        val recent = files.sortedByDescending { it.lastModified() }.take(MAX_RECENT_FILES)
 
-        AlertDialog.Builder(this)
-            .setTitle("Open G-code")
-            .setItems(sources) { _, which ->
-                when (which) {
-                    0 -> showFileListDialog("Library", files)
-                    1 -> showFileListDialog("Received from PC", received)
-                    2 -> showHistoryDialog()
-                    else -> openGCodeFile()
+        val popup = PopupMenu(this, anchor)
+        if (service != null) {
+            popup.menu.add(0, MENU_LIBRARY, 0, "Library (${files.size})")
+        }
+        popup.menu.add(0, MENU_IMPORT, 1, "Import from phone…")
+        if (service != null) {
+            popup.menu.add(0, MENU_RECEIVED, 2, "Received from remote (${received.size})")
+        }
+        if (recent.isNotEmpty() && service != null) {
+            val sub = popup.menu.addSubMenu(0, MENU_RECENT, 3, "Recent files")
+            recent.forEachIndexed { index, file ->
+                sub.add(0, MENU_RECENT_FIRST + index, index, file.name)
+            }
+        }
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                MENU_LIBRARY -> showFileListDialog("Library", files)
+                MENU_IMPORT -> openGCodeFile()
+                MENU_RECEIVED -> showFileListDialog("Received from remote", received)
+                MENU_RECENT -> return@setOnMenuItemClickListener false
+                else -> {
+                    val file = recent.getOrNull(item.itemId - MENU_RECENT_FIRST)
+                    if (file != null && service != null) loadLibraryFile(service, file)
                 }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            true
+        }
+        popup.show()
+    }
+
+    private fun moveToJobCenter() {
+        machineService?.moveToJobCenter()?.let {
+            appendLog("Move to center refused: $it")
+            showRefusal("CENTER refused", it)
+        }
     }
 
     private fun showFileListDialog(title: String, files: List<File>) {
@@ -1662,64 +1684,6 @@ class MainActivity : Activity() {
         }
         val date = SimpleDateFormat("dd/MM HH:mm", Locale.US).format(Date(file.lastModified()))
         return "${file.name}\n   $sizeText · $date"
-    }
-
-    private fun showHistoryDialog() {
-        val service = machineService ?: return
-        activityScope.launch {
-            val entries = service.loadHistory()
-            val labels =
-                if (entries.isEmpty()) arrayOf("No job yet.")
-                else entries.map { describeHistory(it) }.toTypedArray()
-
-            AlertDialog.Builder(this@MainActivity)
-                .setTitle("Job history")
-                .setItems(labels) { _, which ->
-                    // Reload the program when it is still in the library.
-                    val entry = entries.getOrNull(which) ?: return@setItems
-                    // Same name, same size and not modified since the job: same program.
-                    val file = service.libraryFiles().firstOrNull {
-                        it.name == entry.name &&
-                                it.length() == entry.sizeBytes &&
-                                it.lastModified() <= entry.startedAt
-                    }
-                    if (file != null) {
-                        loadLibraryFile(service, file)
-                    } else {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "${entry.name}: no longer in the library, or replaced since this job",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
-                .setNeutralButton("Clear") { _, _ ->
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Clear history?")
-                        .setPositiveButton("Clear") { _, _ ->
-                            activityScope.launch { service.clearHistory() }
-                        }
-                        .setNegativeButton("Cancel", null)
-                        .show()
-                }
-                .setNegativeButton("Close", null)
-                .show()
-        }
-    }
-
-    private fun describeHistory(entry: JobHistoryEntry): String {
-        val date = SimpleDateFormat("dd/MM HH:mm", Locale.US).format(Date(entry.startedAt))
-        val duration = formatDuration(entry.endedAt - entry.startedAt)
-        val size =
-            if (entry.width != null && entry.height != null) {
-                String.format(Locale.US, " · %.0f×%.0f mm", entry.width, entry.height)
-            } else {
-                ""
-            }
-        val laser = if (entry.laserOff) " · laser off" else ""
-        return "$date  ${entry.name}\n   " +
-                String.format(Locale.US, "%s %.0f%% · %s", entry.state, entry.percent, duration) +
-                size + laser
     }
 
     private fun formatDuration(millis: Long): String {
@@ -1958,6 +1922,13 @@ class MainActivity : Activity() {
         logLevelChips.onValueSelected = { value ->
             val level = LogLevel.entries[value.toInt().coerceIn(0, LogLevel.entries.lastIndex)]
             machineService?.updateSettings { it.copy(logLevel = level) }
+        }
+        iconOnlySwitch.isChecked = IconOnlyMode.isEnabled(this)
+        iconOnlySwitch.setOnCheckedChangeListener { _, checked ->
+            if (!displayingSettings) {
+                IconOnlyMode.setEnabled(this, checked)
+                applyIconOnly(checked)
+            }
         }
         soundsSwitch.setOnCheckedChangeListener { _, checked ->
             if (!displayingSettings) {
@@ -2310,6 +2281,44 @@ class MainActivity : Activity() {
         jogPanel.setSelectedStep(savedInstanceState.getDouble(SAVED_JOG_STEP, 1.0))
         jobPanelView.isLaserOffChecked = savedInstanceState.getBoolean(SAVED_LASER_OFF, true)
         showPage(savedInstanceState.getInt(SAVED_PAGE, PAGE_JOG))
+    }
+
+    /*
+     * Icons-only option: icon buttons and tabs without text (larger,
+     * centred icons), smaller navigation bar / rail and JOB buttons.
+     */
+    private fun applyIconOnly(enabled: Boolean) {
+        /* JOG and MACHINE buttons keep their text. */
+        val keepText = setOfNotNull(
+            findViewById<View?>(R.id.jogPanel),
+            findViewById<View?>(R.id.consolePanel)
+        )
+        IconOnlyMode.apply(window.decorView, enabled, keepText)
+        jobPanelView.setIconOnly(enabled)
+        val density = resources.displayMetrics.density
+        val navigation = findViewById<View>(R.id.tabJob).parent as? View ?: return
+        val params = navigation.layoutParams
+        if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            params.width = ((if (enabled) 56 else 72) * density).toInt()
+        } else {
+            params.height = ((if (enabled) 44 else 58) * density).toInt()
+        }
+        navigation.layoutParams = params
+    }
+
+    /*
+     * After a rotation Android restores the switches' checked state,
+     * which fires their listeners (e.g. "Start on boot" then opened the
+     * "Display over other apps" screen). Settings come back from the
+     * service anyway: ignore these restored changes.
+     */
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        displayingSettings = true
+        try {
+            super.onRestoreInstanceState(savedInstanceState)
+        } finally {
+            displayingSettings = false
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

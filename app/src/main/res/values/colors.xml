@@ -33,4 +33,9 @@
     <color name="ld_preview_machine">#FFD0D4D8</color>
     <color name="ld_preview_axis">#FFC62828</color>
     <color name="ld_preview_head">#FFD50000</color>
+    <color name="ld_preview_grid">#FFEEF0F2</color>
+    <color name="ld_preview_grid_major">#FFD6DADF</color>
+    <color name="ld_preview_grid_text">#FF8A939C</color>
+    <!-- Translucent panel behind texts drawn over the preview. -->
+    <color name="ld_overlay">#C0FFFFFF</color>
 </resources>
