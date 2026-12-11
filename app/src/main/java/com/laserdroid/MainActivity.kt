@@ -2132,8 +2132,14 @@ class MainActivity : Activity() {
                 "BRIDGE: LaserGRBL drives the machine through the phone. " +
                         "Phone controls are locked while the PC is connected."
             }
-        remoteRelaySwitch.isEnabled = settings.remoteMode == RemoteMode.RECEPTION
-        remotePauseSwitch.isEnabled = settings.remoteMode == RemoteMode.BRIDGE
+        // GRBL server off: its options greyed out (relay / pause per mode).
+        val server = settings.remoteEnabled
+        setUsable(remoteModeChips, server)
+        setUsable(remoteModeHelp, server)
+        setUsable(remoteWebSocketSwitch, server)
+        setUsable(remoteRelaySwitch, server && settings.remoteMode == RemoteMode.RECEPTION)
+        setUsable(remotePauseSwitch, server && settings.remoteMode == RemoteMode.BRIDGE)
+        setUsable(findViewById(R.id.buttonRemoteDisconnect), server)
 
         jogPanel.setLaserPointerPercent(settings.lowPowerPercent)
         if (zAxisEnabled != settings.zAxisEnabled) {
