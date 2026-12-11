@@ -2,8 +2,9 @@
 
 <!--
     Job page, landscape: the preview fills the whole page, the controls
-    are drawn over it. Left: FIT, OPEN, FRAME, CENTER, dry run, air.
-    Right: overrides, START / PAUSE / RESUME (one button), STOP. Top: program info
+    are drawn over it. Left: MENU (open, recent, center), FRAME, dry run,
+    air. Right: speed / power -10 +10 (long press = 100 %),
+    START / PAUSE / RESUME (one button), STOP. Double tap re-fits. Top: program info
     (tap to expand). Bottom: job status and progress.
     The preview padding keeps the first fit clear of the side columns;
     pinch / drag / double tap still reach the whole drawing.
@@ -31,19 +32,8 @@
         android:orientation="vertical"
         android:padding="4dp">
 
-        <!-- Fit the drawing again (same as a double tap). -->
         <TextView
-            android:id="@+id/buttonPreviewFit"
-            style="@style/LdButton"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="0.7"
-            android:layout_marginBottom="4dp"
-            android:textSize="12sp"
-            android:text="@string/job_preview_fit" />
-
-        <TextView
-            android:id="@+id/buttonJobOpen"
+            android:id="@+id/buttonJobMenu"
             style="@style/LdButton"
             android:layout_width="match_parent"
             android:layout_height="0dp"
@@ -52,8 +42,8 @@
             android:paddingTop="1dp"
             android:paddingBottom="1dp"
             android:drawablePadding="0dp"
-            android:drawableTop="@drawable/ic_folder_open"
-            android:text="@string/job_open" />
+            android:drawableTop="@drawable/ic_menu"
+            android:text="@string/job_menu" />
 
         <TextView
             android:id="@+id/buttonJobFrame"
@@ -67,19 +57,6 @@
             android:drawablePadding="0dp"
             android:drawableTop="@drawable/ic_frame"
             android:text="@string/job_frame" />
-
-        <TextView
-            android:id="@+id/buttonJobCenter"
-            style="@style/LdButton"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:layout_marginBottom="4dp"
-            android:paddingTop="1dp"
-            android:paddingBottom="1dp"
-            android:drawablePadding="0dp"
-            android:drawableTop="@drawable/ic_center"
-            android:text="@string/job_center" />
 
         <!-- Dry run (laser off) and air assist. -->
         <Switch
@@ -179,7 +156,7 @@
         android:orientation="vertical"
         android:padding="4dp">
 
-        <!-- Realtime overrides: tap the value to go back to 100 %. -->
+        <!-- Realtime overrides: tap = 10 %, long press = back to 100 %. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
@@ -195,20 +172,9 @@
                 android:layout_weight="1"
                 android:paddingStart="0dp"
                 android:paddingEnd="0dp"
-                android:textSize="12sp"
-                android:text="@string/override_minus" />
-
-            <TextView
-                android:id="@+id/buttonFeedReset"
-                style="@style/LdButton"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1.5"
                 android:maxLines="2"
-                android:paddingStart="0dp"
-                android:paddingEnd="0dp"
-                android:textSize="11sp"
-                android:text="@string/override_speed_default" />
+                android:textSize="12sp"
+                android:text="@string/override_speed_minus" />
 
             <TextView
                 android:id="@+id/buttonFeedPlus"
@@ -218,8 +184,9 @@
                 android:layout_weight="1"
                 android:paddingStart="0dp"
                 android:paddingEnd="0dp"
+                android:maxLines="2"
                 android:textSize="12sp"
-                android:text="@string/override_plus" />
+                android:text="@string/override_speed_plus" />
 
         </LinearLayout>
 
@@ -238,20 +205,9 @@
                 android:layout_weight="1"
                 android:paddingStart="0dp"
                 android:paddingEnd="0dp"
-                android:textSize="12sp"
-                android:text="@string/override_minus" />
-
-            <TextView
-                android:id="@+id/buttonPowerReset"
-                style="@style/LdButton"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1.5"
                 android:maxLines="2"
-                android:paddingStart="0dp"
-                android:paddingEnd="0dp"
-                android:textSize="11sp"
-                android:text="@string/override_power_default" />
+                android:textSize="12sp"
+                android:text="@string/override_power_minus" />
 
             <TextView
                 android:id="@+id/buttonPowerPlus"
@@ -261,8 +217,9 @@
                 android:layout_weight="1"
                 android:paddingStart="0dp"
                 android:paddingEnd="0dp"
+                android:maxLines="2"
                 android:textSize="12sp"
-                android:text="@string/override_plus" />
+                android:text="@string/override_power_plus" />
 
         </LinearLayout>
 

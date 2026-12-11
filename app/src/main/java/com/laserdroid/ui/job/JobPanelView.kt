@@ -31,13 +31,16 @@ class JobPanelView @JvmOverloads constructor(
     defaultStyleAttribute: Int = 0
 ) : FrameLayout(context, attributes, defaultStyleAttribute) {
 
-    var onOpenRequested: (() -> Unit)? = null
+    /**
+     * Job menu (open, recent files, center), shown by the caller
+     * anchored on [anchor]. Items follow the flags.
+     */
+    var onMenuRequested: ((anchor: View, canOpen: Boolean, canCenter: Boolean) -> Unit)? = null
     var onStartRequested: ((laserOff: Boolean) -> Unit)? = null
     var onPauseRequested: (() -> Unit)? = null
     var onResumeRequested: (() -> Unit)? = null
     var onStopRequested: (() -> Unit)? = null
     var onFrameRequested: (() -> Unit)? = null
-    var onCenterRequested: (() -> Unit)? = null
 
     /** Realtime speed / laser power override (also during a job). */
     var onOverrideRequested: ((OverrideCommand) -> Unit)? = null
@@ -48,10 +51,11 @@ class JobPanelView @JvmOverloads constructor(
     private val progressBar: ProgressBar
     /* Dry run: the job runs with the laser off. */
     private val laserOffCheck: CompoundButton
-    private val openButton: View
+    private val menuButton: View
+    private var canOpen = false
+    private var canCenter = false
     private val startButton: TextView
     private val frameButton: View
-    private val centerButton: View
     private val airSwitch: CompoundButton
     /*
      * PAUSE and RESUME share one toggle button. Without it (landscape),
@@ -80,33 +84,34 @@ class JobPanelView @JvmOverloads constructor(
         statusText = findViewById(R.id.textJobStatus)
         progressBar = findViewById(R.id.progressJob)
         laserOffCheck = findViewById(R.id.checkJobLaserOff)
-        openButton = findViewById(R.id.buttonJobOpen)
+        menuButton = findViewById(R.id.buttonJobMenu)
         startButton = findViewById(R.id.buttonJobStart)
         frameButton = findViewById(R.id.buttonJobFrame)
-        centerButton = findViewById(R.id.buttonJobCenter)
         airSwitch = findViewById(R.id.switchJobAir)
         pauseButton = findViewById(R.id.buttonJobPause)
         stopButton = findViewById(R.id.buttonJobStop)
         feedResetButton = findViewById(R.id.buttonFeedReset)
         powerResetButton = findViewById(R.id.buttonPowerReset)
 
+        /* id, tap command, long press command (back to 100 %). */
         val overrideActions = listOf(
-            R.id.buttonFeedMinus to OverrideCommand.FEED_MINUS_10,
-            R.id.buttonFeedReset to OverrideCommand.FEED_RESET,
-            R.id.buttonFeedPlus to OverrideCommand.FEED_PLUS_10,
-            R.id.buttonPowerMinus to OverrideCommand.SPINDLE_MINUS_10,
-            R.id.buttonPowerReset to OverrideCommand.SPINDLE_RESET,
-            R.id.buttonPowerPlus to OverrideCommand.SPINDLE_PLUS_10
+            Triple(R.id.buttonFeedMinus, OverrideCommand.FEED_MINUS_10, OverrideCommand.FEED_RESET),
+            Triple(R.id.buttonFeedReset, OverrideCommand.FEED_RESET, OverrideCommand.FEED_RESET),
+            Triple(R.id.buttonFeedPlus, OverrideCommand.FEED_PLUS_10, OverrideCommand.FEED_RESET),
+            Triple(R.id.buttonPowerMinus, OverrideCommand.SPINDLE_MINUS_10, OverrideCommand.SPINDLE_RESET),
+            Triple(R.id.buttonPowerReset, OverrideCommand.SPINDLE_RESET, OverrideCommand.SPINDLE_RESET),
+            Triple(R.id.buttonPowerPlus, OverrideCommand.SPINDLE_PLUS_10, OverrideCommand.SPINDLE_RESET)
         )
-        /* Optional views: a layout variant without overrides must not crash. */
-        overrideButtons = overrideActions.mapNotNull { (id, command) ->
+        /* Optional views: landscape has no 100 % buttons (long press -10 / +10). */
+        overrideButtons = overrideActions.mapNotNull { (id, command, reset) ->
             findViewById<View?>(id)?.also { button ->
                 button.setOnClickListener { onOverrideRequested?.invoke(command) }
+                button.setOnLongClickListener {
+                    onOverrideRequested?.invoke(reset)
+                    true
+                }
             }
         }
-
-        /* Optional: re-fit the preview (same as a double tap). */
-        findViewById<View?>(R.id.buttonPreviewFit)?.setOnClickListener { preview.resetView() }
 
         /* Landscape shows one info line over the preview: tap to expand. */
         if (infoText.maxLines == 1) {
@@ -115,9 +120,10 @@ class JobPanelView @JvmOverloads constructor(
             }
         }
 
-        openButton.setOnClickListener { onOpenRequested?.invoke() }
+        menuButton.setOnClickListener { anchor ->
+            onMenuRequested?.invoke(anchor, canOpen, canCenter)
+        }
         frameButton.setOnClickListener { onFrameRequested?.invoke() }
-        centerButton.setOnClickListener { onCenterRequested?.invoke() }
         startButton.setOnClickListener {
             when (startAction) {
                 StartAction.START -> onStartRequested?.invoke(isLaserOffChecked)
@@ -204,7 +210,7 @@ class JobPanelView @JvmOverloads constructor(
 
         val idle = machineState == MachineState.Idle && !framingActive
 
-        openButton.isEnabled = !state.isActive && state != JobState.LOADING && !framingActive
+        canOpen = !state.isActive && state != JobState.LOADING && !framingActive
         val canStartJob = connected &&
                 state.canStart &&
                 jobSnapshot.analysis != null &&
@@ -235,7 +241,8 @@ class JobPanelView @JvmOverloads constructor(
                 idle &&
                 !state.isActive &&
                 jobSnapshot.analysis != null
-        centerButton.isEnabled = frameButton.isEnabled
+        canCenter = frameButton.isEnabled
+        menuButton.isEnabled = canOpen || canCenter
         airSwitch.isEnabled = !state.isActive
         val pause = pauseButton
         val showResume = state.canResume

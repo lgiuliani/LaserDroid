@@ -9,7 +9,7 @@
     android:orientation="vertical"
     android:padding="4dp">
 
-    <!-- Preview: pinch to zoom, drag to pan, FIT or double tap to fit. -->
+    <!-- Preview: pinch to zoom, drag to pan, double tap to fit. -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -20,16 +20,6 @@
             android:id="@+id/jobPreview"
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
-
-        <TextView
-            android:id="@+id/buttonPreviewFit"
-            style="@style/LdButton"
-            android:layout_width="52dp"
-            android:layout_height="40dp"
-            android:layout_gravity="start|top"
-            android:layout_margin="4dp"
-            android:textSize="12sp"
-            android:text="@string/job_preview_fit" />
 
     </FrameLayout>
 
@@ -165,13 +155,13 @@
         android:orientation="horizontal">
 
         <TextView
-            android:id="@+id/buttonJobOpen"
+            android:id="@+id/buttonJobMenu"
             style="@style/LdButton"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:drawableTop="@drawable/ic_folder_open"
-            android:text="@string/job_open" />
+            android:drawableTop="@drawable/ic_menu"
+            android:text="@string/job_menu" />
 
         <TextView
             android:id="@+id/buttonJobFrame"
@@ -181,15 +171,6 @@
             android:layout_weight="1"
             android:drawableTop="@drawable/ic_frame"
             android:text="@string/job_frame" />
-
-        <TextView
-            android:id="@+id/buttonJobCenter"
-            style="@style/LdButton"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:drawableTop="@drawable/ic_center"
-            android:text="@string/job_center" />
 
     </LinearLayout>
 

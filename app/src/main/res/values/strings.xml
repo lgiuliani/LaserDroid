@@ -8,16 +8,18 @@
     <string name="override_speed_default" formatted="false">SPEED\n100%</string>
     <string name="override_power_default" formatted="false">POWER\n100%</string>
     <string name="job_air">Air (M8)</string>
-    <string name="job_open">OPEN</string>
     <string name="job_frame">FRAME</string>
-    <string name="job_center">CENTER</string>
     <string name="job_start">START</string>
     <string name="job_dry_run">Dry run (laser off)</string>
     <string name="console_statistics">STATS</string>
     <string name="job_pause">PAUSE</string>
     <string name="job_resume">RESUME</string>
     <string name="job_stop">STOP</string>
-    <string name="job_preview_fit">FIT</string>
+    <string name="job_menu">MENU</string>
+    <string name="override_speed_minus" formatted="false">SPEED\n-10%</string>
+    <string name="override_speed_plus" formatted="false">SPEED\n+10%</string>
+    <string name="override_power_minus" formatted="false">POWER\n-10%</string>
+    <string name="override_power_plus" formatted="false">POWER\n+10%</string>
     <string name="action_unlock">UNLOCK</string>
     <string name="action_home">HOME</string>
     <string name="action_reset">RESET</string>

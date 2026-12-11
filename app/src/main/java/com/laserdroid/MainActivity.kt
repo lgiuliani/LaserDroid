@@ -29,6 +29,7 @@ import android.widget.CompoundButton
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -92,6 +93,13 @@ class MainActivity : Activity() {
             "com.laserdroid.USB_PERMISSION"
 
         private const val CONTINUOUS_JOG_INTERVAL_MS = 150L
+
+        /* JOB menu items. */
+        private const val MENU_OPEN = 1
+        private const val MENU_RECENT = 2
+        private const val MENU_CENTER = 3
+        private const val MENU_RECENT_FIRST = 100
+        private const val MAX_RECENT_FILES = 8
 
         private const val SAVED_JOG_SPEED = "laserdroid.saved.jog.speed"
         private const val SAVED_JOG_STEP = "laserdroid.saved.jog.step"
@@ -1178,14 +1186,10 @@ class MainActivity : Activity() {
      */
 
     private fun configureJobPanel() {
-        jobPanelView.onOpenRequested = { showOpenDialog() }
-        jobPanelView.onFrameRequested = { startFraming() }
-        jobPanelView.onCenterRequested = {
-            machineService?.moveToJobCenter()?.let {
-                appendLog("Move to center refused: $it")
-                showRefusal("CENTER refused", it)
-            }
+        jobPanelView.onMenuRequested = { anchor, canOpen, canCenter ->
+            showJobMenu(anchor, canOpen, canCenter)
         }
+        jobPanelView.onFrameRequested = { startFraming() }
         jobPanelView.onStartRequested = { laserOff ->
             when {
                 machineService?.jobSnapshot?.value?.isRecoverable == true -> showRecoveryDialog()
@@ -1607,6 +1611,49 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    /*
+     * JOB menu: Open (sources), recent library files when there are
+     * some, and CENTER (move to the job center).
+     */
+    private fun showJobMenu(anchor: View, canOpen: Boolean, canCenter: Boolean) {
+        val service = machineService
+        val recent = service?.libraryFiles()
+            ?.sortedByDescending { it.lastModified() }
+            ?.take(MAX_RECENT_FILES)
+            .orEmpty()
+
+        val popup = PopupMenu(this, anchor)
+        popup.menu.add(0, MENU_OPEN, 0, "Open…").isEnabled = canOpen
+        if (recent.isNotEmpty() && service != null) {
+            val sub = popup.menu.addSubMenu(0, MENU_RECENT, 1, "Recent files")
+            sub.item.isEnabled = canOpen
+            recent.forEachIndexed { index, file ->
+                sub.add(0, MENU_RECENT_FIRST + index, index, file.name)
+            }
+        }
+        popup.menu.add(0, MENU_CENTER, 2, "Move to center").isEnabled = canCenter
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                MENU_OPEN -> showOpenDialog()
+                MENU_CENTER -> moveToJobCenter()
+                MENU_RECENT -> return@setOnMenuItemClickListener false
+                else -> {
+                    val file = recent.getOrNull(item.itemId - MENU_RECENT_FIRST)
+                    if (file != null && service != null) loadLibraryFile(service, file)
+                }
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun moveToJobCenter() {
+        machineService?.moveToJobCenter()?.let {
+            appendLog("Move to center refused: $it")
+            showRefusal("CENTER refused", it)
+        }
     }
 
     private fun showFileListDialog(title: String, files: List<File>) {
