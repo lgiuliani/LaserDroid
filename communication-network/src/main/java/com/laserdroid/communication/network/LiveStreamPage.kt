@@ -319,7 +319,7 @@ object LiveStreamPage {
         'Phone       RAM ' + v(x.ramAvailMb, '') + ' / ' + v(x.ramTotalMb, ' MB') + ' free' +
           (x.lowMemory ? ' <span class="alarm">LOW</span>' : '') +
           '   CPU ' + v(x.phoneCpu, ' %') + ' (' + x.cores + ' cores)\n' +
-        'Temp        battery ' + temp(x.batteryTemp, 40, 45) + '   SoC ' + temp(x.socTemp, 70, 85) + '\n' +
+        'Temp        battery ' + temp(x.batteryTemp, 40, 45) + '   ' + (x.socFallback ? (x.socSensor || 'sensor') : 'SoC') + ' ' + temp(x.socTemp, 70, 85) + '\n' +
         'Battery     ' + v(x.batteryLevel, ' %') + (x.charging ? ' charging' : '') + '\n' +
         'Camera      ' + cam;
     }).catch(function () { });

@@ -47,6 +47,9 @@ class SystemStats(
     private var lastCpu: LongArray? = null
     private var lastFrameNumber = -1L
 
+    /* thermal_zoneN -> type, read once through root. */
+    private var zoneTypes: Map<String, String>? = null
+
     private var rootShell: RootShell? = null
     private var rootTried = false
 
@@ -56,9 +59,7 @@ class SystemStats(
         val elapsedSeconds = if (lastAt > 0L) (now - lastAt) / 1_000.0 else 0.0
 
         // LaserDroid process.
-        val pssKb = runCatching {
-            Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }.totalPss
-        }.getOrDefault(0)
+        val pssKb = appPssKb()
         val appTicks = readAppTicks()
         val appCpu = if (appTicks >= 0 && lastAppTicks >= 0 && elapsedSeconds > 0.2) {
             100.0 * (appTicks - lastAppTicks) / ticksPerSecond / elapsedSeconds
@@ -68,7 +69,7 @@ class SystemStats(
         val memory = ActivityManager.MemoryInfo().also { activityManager?.getMemoryInfo(it) }
         val raw = readRaw()
         val cpu = raw.cpuLine?.let { parseCpu(it) }
-        val phoneCpu = previousCpuPercent(cpu)
+        val phoneCpu = previousCpuPercent(cpu, elapsedSeconds)
         val soc = raw.zones.let { socTemperature(it) }
         val battery = runCatching {
             appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -105,6 +106,8 @@ class SystemStats(
             append(",\"charging\":").append(charging?.toString() ?: "null")
             append(",\"socTemp\":").append(number(soc?.second))
             append(",\"socSensor\":").append(jsonString(soc?.first))
+            // true: no known SoC sensor name, hottest other zone shown.
+            append(",\"socFallback\":").append(soc != null && !isSocSensor(soc.first))
             append(",\"root\":").append(rootShell != null)
             append(",\"camera\":{\"enabled\":").append(camera.enabled)
             append(",\"running\":").append(camera.running)
@@ -120,6 +123,20 @@ class SystemStats(
     fun close() {
         rootShell?.close()
         rootShell = null
+    }
+
+    /*
+     * Total PSS as in "dumpsys meminfo" (graphics included): the
+     * ActivityManager variant adds the memtrack (GPU) memory that
+     * Debug.getMemoryInfo leaves out. Rate-limited by Android (cached
+     * value between refreshes), which is fine for a 2 s display.
+     */
+    private fun appPssKb(): Int {
+        val info = runCatching {
+            activityManager?.getProcessMemoryInfo(intArrayOf(android.os.Process.myPid()))?.firstOrNull()
+        }.getOrNull() ?: runCatching { Debug.MemoryInfo().also { Debug.getMemoryInfo(it) } }.getOrNull()
+        ?: return 0
+        return info.getMemoryStat("summary.total-pss")?.toIntOrNull()?.takeIf { it > 0 } ?: info.totalPss
     }
 
     /* utime + stime of this process, in clock ticks; -1 when unreadable. */
@@ -139,9 +156,18 @@ class SystemStats(
         val shell = root() ?: return Raw(cpuLine, zones)
         val output = shell.run(ROOT_SCRIPT) ?: return Raw(cpuLine, zones)
         val rootCpu = output.firstOrNull { it.startsWith("cpu ") }
+        if (zoneTypes == null) {
+            zoneTypes = shell.run(ROOT_TYPES_SCRIPT).orEmpty()
+                .filter { it.startsWith("T ") }
+                .mapNotNull { line ->
+                    val parts = line.split(' ')
+                    if (parts.size >= 3) parts[1] to parts.drop(2).joinToString("_") else null
+                }.toMap()
+        }
+        val types = zoneTypes.orEmpty()
         val rootZones = output.filter { it.startsWith("Z ") }.mapNotNull { line ->
             val parts = line.split(' ')
-            if (parts.size >= 3) parts[1] to parts[2] else null
+            if (parts.size >= 3) (types[parts[1]] ?: parts[1]) to parts[2] else null
         }
         return Raw(cpuLine ?: rootCpu, zones.ifEmpty { rootZones })
     }
@@ -169,15 +195,21 @@ class SystemStats(
         line.removePrefix("cpu").trim().split(Regex("\\s+")).map { it.toLong() }.toLongArray()
     }.getOrNull()
 
-    /* Busy % of all cores since the previous sample. */
-    private fun previousCpuPercent(current: LongArray?): Double? {
+    /*
+     * Busy % of all cores since the previous sample, as "top" (100 % =
+     * every core busy). Busy ticks over wall time x cores: cores taken
+     * offline by the kernel (hotplug) count as idle instead of being
+     * left out of the total.
+     */
+    private fun previousCpuPercent(current: LongArray?, elapsedSeconds: Double): Double? {
         val previous = lastCpu ?: return null
         if (current == null || current.size < 5 || previous.size != current.size) return null
-        val total = current.sum() - previous.sum()
-        // idle + iowait
-        val idle = (current[3] + current[4]) - (previous[3] + previous[4])
-        if (total <= 0L) return null
-        return 100.0 * (total - idle) / total
+        if (elapsedSeconds < 0.5) return null
+        // user nice system irq softirq steal: everything but idle (3) and iowait (4).
+        val busy = current.indices.filter { it != 3 && it != 4 && it < 8 }
+            .sumOf { current[it] - previous[it] }
+        if (busy < 0L) return null
+        return (100.0 * busy / ticksPerSecond / elapsedSeconds / cores).coerceIn(0.0, 100.0)
     }
 
     /* Hottest CPU / SoC sensor, in °C (sysfs gives °C or m°C). */
@@ -187,12 +219,13 @@ class SystemStats(
             val celsius = if (kotlin.math.abs(value) >= 1_000) value / 1_000.0 else value
             if (celsius in 1.0..150.0) type to celsius else null
         }
-        val cpuLike = values.filter { (type, _) ->
-            SOC_SENSORS.any { type.lowercase(Locale.US).contains(it) }
-        }
+        val cpuLike = values.filter { (type, _) -> isSocSensor(type) }
         return (cpuLike.ifEmpty { values.filterNot { it.first.lowercase(Locale.US).contains("batt") } })
             .maxByOrNull { it.second }
     }
+
+    private fun isSocSensor(type: String): Boolean =
+        SOC_SENSORS.any { type.lowercase(Locale.US).contains(it) }
 
     private fun number(value: Double?): String =
         if (value == null || value.isNaN() || value.isInfinite()) "null"
@@ -203,9 +236,13 @@ class SystemStats(
 
     private companion object {
         val SOC_SENSORS = listOf("tsens", "cpu", "soc", "apc", "krait", "mtktscpu")
+        // Shell built-ins only: no process started per sample (would load the CPU being measured).
         const val ROOT_SCRIPT =
-            "head -n 1 /proc/stat; for z in /sys/class/thermal/thermal_zone*; do " +
-                    "echo \"Z \$(cat \$z/type 2>/dev/null | tr ' ' _) \$(cat \$z/temp 2>/dev/null)\"; done"
+            "read -r l < /proc/stat; echo \"\$l\"; for z in /sys/class/thermal/thermal_zone*; do " +
+                    "t=; read -r t 2>/dev/null < \$z/temp; echo \"Z \${z##*/} \$t\"; done"
+        const val ROOT_TYPES_SCRIPT =
+            "for z in /sys/class/thermal/thermal_zone*; do " +
+                    "t=; read -r t 2>/dev/null < \$z/type; echo \"T \${z##*/} \$t\"; done"
     }
 }
 
