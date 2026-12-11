@@ -18,6 +18,7 @@ import com.laserdroid.controllers.api.OverrideValues
 import com.laserdroid.core.gcode.GCodeAnalysis
 import com.laserdroid.core.jobs.JobSnapshot
 import com.laserdroid.core.jobs.JobState
+import com.laserdroid.ui.common.IconOnlyMode
 import java.util.Locale
 
 /**
@@ -55,6 +56,8 @@ class JobPanelView @JvmOverloads constructor(
     private val startButton: TextView
     private val frameButton: View
     private val airSwitch: CompoundButton
+    /* Icons-only mode: Air shown as a toggle icon (selected = on). */
+    private val airIconButton: View
     /*
      * PAUSE and RESUME share one toggle button. Without it (landscape),
      * START itself becomes START / PAUSE / RESUME.
@@ -87,6 +90,9 @@ class JobPanelView @JvmOverloads constructor(
         startButton = findViewById(R.id.buttonJobStart)
         frameButton = findViewById(R.id.buttonJobFrame)
         airSwitch = findViewById(R.id.switchJobAir)
+        airIconButton = findViewById(R.id.buttonJobAirIcon)
+        airIconButton.setOnClickListener { airSwitch.isChecked = !airSwitch.isChecked }
+        airSwitch.setOnCheckedChangeListener { _, checked -> airIconButton.isSelected = checked }
         pauseButton = findViewById(R.id.buttonJobPause)
         stopButton = findViewById(R.id.buttonJobStop)
         feedResetButton = findViewById(R.id.buttonFeedReset)
@@ -234,6 +240,7 @@ class JobPanelView @JvmOverloads constructor(
                 0,
                 0
             )
+            IconOnlyMode.refresh(startButton)
         }
         frameButton.isEnabled = connected &&
                 idle &&
@@ -241,6 +248,7 @@ class JobPanelView @JvmOverloads constructor(
                 jobSnapshot.analysis != null
         centerButton.isEnabled = frameButton.isEnabled
         airSwitch.isEnabled = !state.isActive
+        airIconButton.isEnabled = airSwitch.isEnabled
         val pause = pauseButton
         val showResume = state.canResume
         if (pause != null && showResume != pauseShowsResume) {
@@ -252,6 +260,7 @@ class JobPanelView @JvmOverloads constructor(
                 0,
                 0
             )
+            IconOnlyMode.refresh(pause)
         }
         pause?.isEnabled = connected && (state.canPause || state.canResume)
         stopButton.isEnabled = connected && (state.isActive || framingActive)
@@ -287,7 +296,6 @@ class JobPanelView @JvmOverloads constructor(
                 overlay.layoutParams = params
             }
             laserOffCheck.text = if (enabled) "Dry run" else context.getString(R.string.job_dry_run)
-            airSwitch.text = if (enabled) "Air" else context.getString(R.string.job_air)
             val labels = mapOf(
                 R.id.buttonFeedMinus to (if (enabled) "SPD\n-10" else context.getString(R.string.override_speed_minus)),
                 R.id.buttonFeedPlus to (if (enabled) "SPD\n+10" else context.getString(R.string.override_speed_plus)),
@@ -296,6 +304,10 @@ class JobPanelView @JvmOverloads constructor(
             )
             labels.forEach { (id, label) -> findViewById<TextView?>(id)?.text = label }
         }
+
+        airSwitch.visibility = if (enabled) View.GONE else View.VISIBLE
+        airIconButton.visibility = if (enabled) View.VISIBLE else View.GONE
+        airIconButton.isSelected = airSwitch.isChecked
 
         /* Portrait: lower button rows. */
         findViewById<View?>(R.id.jobActionRow)?.let { row ->
