@@ -1,5 +1,6 @@
 package com.laserdroid.ui.job
 
+import android.app.AlertDialog
 import android.content.Context
 import android.util.AttributeSet
 import android.view.LayoutInflater
@@ -52,9 +53,13 @@ class JobPanelView @JvmOverloads constructor(
     private val frameButton: View
     private val centerButton: View
     private val airSwitch: CompoundButton
-    /* PAUSE and RESUME share one toggle button. */
-    private val pauseButton: TextView
+    /*
+     * PAUSE and RESUME share one toggle button. Without it (landscape),
+     * START itself becomes START / PAUSE / RESUME.
+     */
+    private val pauseButton: TextView?
     private var pauseShowsResume = false
+    private var startAction = StartAction.START
     private val stopButton: View
     private val feedResetButton: TextView?
     private val powerResetButton: TextView?
@@ -114,10 +119,14 @@ class JobPanelView @JvmOverloads constructor(
         frameButton.setOnClickListener { onFrameRequested?.invoke() }
         centerButton.setOnClickListener { onCenterRequested?.invoke() }
         startButton.setOnClickListener {
-            onStartRequested?.invoke(isLaserOffChecked)
+            when (startAction) {
+                StartAction.START -> onStartRequested?.invoke(isLaserOffChecked)
+                StartAction.PAUSE -> onPauseRequested?.invoke()
+                StartAction.RESUME -> confirmResume()
+            }
         }
-        pauseButton.setOnClickListener {
-            if (pauseShowsResume) onResumeRequested?.invoke() else onPauseRequested?.invoke()
+        pauseButton?.setOnClickListener {
+            if (pauseShowsResume) confirmResume() else onPauseRequested?.invoke()
         }
         stopButton.setOnClickListener { onStopRequested?.invoke() }
 
@@ -196,33 +205,67 @@ class JobPanelView @JvmOverloads constructor(
         val idle = machineState == MachineState.Idle && !framingActive
 
         openButton.isEnabled = !state.isActive && state != JobState.LOADING && !framingActive
-        startButton.isEnabled = connected &&
+        val canStartJob = connected &&
                 state.canStart &&
                 jobSnapshot.analysis != null &&
                 idle
-        startButton.text = if (jobSnapshot.isRecoverable) "RECOVER" else "START"
+        val action = when {
+            pauseButton != null -> StartAction.START
+            state.canPause -> StartAction.PAUSE
+            state.canResume -> StartAction.RESUME
+            else -> StartAction.START
+        }
+        startButton.isEnabled = if (action == StartAction.START) canStartJob else connected
+        val startText = when (action) {
+            StartAction.PAUSE -> "PAUSE"
+            StartAction.RESUME -> "RESUME"
+            StartAction.START -> if (jobSnapshot.isRecoverable) "RECOVER" else "START"
+        }
+        if (startButton.text != startText) startButton.text = startText
+        if (action != startAction) {
+            startAction = action
+            startButton.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                0,
+                if (action == StartAction.PAUSE) R.drawable.ic_pause else R.drawable.ic_play,
+                0,
+                0
+            )
+        }
         frameButton.isEnabled = connected &&
                 idle &&
                 !state.isActive &&
                 jobSnapshot.analysis != null
         centerButton.isEnabled = frameButton.isEnabled
         airSwitch.isEnabled = !state.isActive
+        val pause = pauseButton
         val showResume = state.canResume
-        if (showResume != pauseShowsResume) {
+        if (pause != null && showResume != pauseShowsResume) {
             pauseShowsResume = showResume
-            pauseButton.text = if (showResume) "RESUME" else "PAUSE"
-            pauseButton.setCompoundDrawablesRelativeWithIntrinsicBounds(
+            pause.text = if (showResume) "RESUME" else "PAUSE"
+            pause.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 0,
                 if (showResume) R.drawable.ic_play else R.drawable.ic_pause,
                 0,
                 0
             )
         }
-        pauseButton.isEnabled = connected && (state.canPause || state.canResume)
+        pause?.isEnabled = connected && (state.canPause || state.canResume)
         stopButton.isEnabled = connected && (state.isActive || framingActive)
         laserOffCheck.isEnabled = !state.isActive
         overrideButtons.forEach { it.isEnabled = connected }
     }
+
+    /* Leaving pause restarts the laser: ask first (no accidental restart). */
+    private fun confirmResume() {
+        AlertDialog.Builder(context)
+            .setTitle("Resume job")
+            .setMessage("Resume the job? The laser restarts where it stopped.")
+            .setPositiveButton("RESUME") { _, _ -> onResumeRequested?.invoke() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private enum class StartAction { START, PAUSE, RESUME }
 
     /*
      * ------------------------------------------------------------

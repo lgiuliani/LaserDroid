@@ -2312,6 +2312,21 @@ class MainActivity : Activity() {
         showPage(savedInstanceState.getInt(SAVED_PAGE, PAGE_JOG))
     }
 
+    /*
+     * After a rotation Android restores the switches' checked state,
+     * which fires their listeners (e.g. "Start on boot" then opened the
+     * "Display over other apps" screen). Settings come back from the
+     * service anyway: ignore these restored changes.
+     */
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        displayingSettings = true
+        try {
+            super.onRestoreInstanceState(savedInstanceState)
+        } finally {
+            displayingSettings = false
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putDouble(SAVED_JOG_SPEED, jogPanel.getSelectedSpeed())
         outState.putDouble(SAVED_JOG_STEP, jogPanel.getSelectedStep())

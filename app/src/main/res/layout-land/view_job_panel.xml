@@ -3,7 +3,7 @@
 <!--
     Job page, landscape: the preview fills the whole page, the controls
     are drawn over it. Left: FIT, OPEN, FRAME, CENTER, dry run, air.
-    Right: overrides, START, PAUSE-RESUME, STOP. Top: program info
+    Right: overrides, START / PAUSE / RESUME (one button), STOP. Top: program info
     (tap to expand). Bottom: job status and progress.
     The preview padding keeps the first fit clear of the side columns;
     pinch / drag / double tap still reach the whole drawing.
@@ -30,6 +30,17 @@
         android:layout_gravity="start"
         android:orientation="vertical"
         android:padding="4dp">
+
+        <!-- Fit the drawing again (same as a double tap). -->
+        <TextView
+            android:id="@+id/buttonPreviewFit"
+            style="@style/LdButton"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="0.7"
+            android:layout_marginBottom="4dp"
+            android:textSize="12sp"
+            android:text="@string/job_preview_fit" />
 
         <TextView
             android:id="@+id/buttonJobOpen"
@@ -101,25 +112,13 @@
 
     </LinearLayout>
 
-    <!-- Fit the drawing again (same as a double tap). -->
-    <TextView
-        android:id="@+id/buttonPreviewFit"
-        style="@style/LdButton"
-        android:layout_width="52dp"
-        android:layout_height="40dp"
-        android:layout_gravity="start|top"
-        android:layout_marginStart="108dp"
-        android:layout_marginTop="4dp"
-        android:textSize="12sp"
-        android:text="@string/job_preview_fit" />
-
     <!-- Program info, one line; tap to show everything. -->
     <TextView
         android:id="@+id/textJobInfo"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
-        android:layout_marginStart="164dp"
+        android:layout_marginStart="108dp"
         android:layout_marginTop="4dp"
         android:layout_marginEnd="196dp"
         android:background="@drawable/bg_overlay"
@@ -267,13 +266,13 @@
 
         </LinearLayout>
 
-        <!-- START / PAUSE-RESUME (one toggle button) / STOP. -->
+        <!-- START / PAUSE / RESUME (one button, RESUME confirmed) and STOP. -->
         <TextView
             android:id="@+id/buttonJobStart"
             style="@style/LdButton.Primary"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1.1"
+            android:layout_weight="1.4"
             android:layout_marginBottom="4dp"
             android:paddingTop="1dp"
             android:paddingBottom="1dp"
@@ -283,24 +282,11 @@
             android:text="@string/job_start" />
 
         <TextView
-            android:id="@+id/buttonJobPause"
-            style="@style/LdButton"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1.1"
-            android:layout_marginBottom="4dp"
-            android:paddingTop="1dp"
-            android:paddingBottom="1dp"
-            android:drawablePadding="0dp"
-            android:drawableTop="@drawable/ic_pause"
-            android:text="@string/job_pause" />
-
-        <TextView
             android:id="@+id/buttonJobStop"
             style="@style/LdButton.Danger"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1.1"
+            android:layout_weight="1.4"
             android:paddingTop="1dp"
             android:paddingBottom="1dp"
             android:drawablePadding="0dp"
