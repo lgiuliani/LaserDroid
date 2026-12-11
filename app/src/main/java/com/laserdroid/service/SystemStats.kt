@@ -126,17 +126,23 @@ class SystemStats(
     }
 
     /*
-     * Total PSS as in "dumpsys meminfo" (graphics included): the
-     * ActivityManager variant adds the memtrack (GPU) memory that
-     * Debug.getMemoryInfo leaves out. Rate-limited by Android (cached
-     * value between refreshes), which is fine for a 2 s display.
+     * Total PSS as in "dumpsys meminfo" TOTAL. Debug.getMemoryInfo reads
+     * /proc/self/smaps on every call (fresh) but leaves out the GPU
+     * memory known only to memtrack. ActivityManager adds it, but its
+     * value is cached by Android for minutes. So: fresh local PSS +
+     * memtrack part from ActivityManager (changes slowly).
      */
     private fun appPssKb(): Int {
-        val info = runCatching {
+        val local = runCatching { Debug.MemoryInfo().also { Debug.getMemoryInfo(it) } }.getOrNull()
+        val localPss = local?.totalPss ?: 0
+        val tracked = runCatching {
             activityManager?.getProcessMemoryInfo(intArrayOf(android.os.Process.myPid()))?.firstOrNull()
-        }.getOrNull() ?: runCatching { Debug.MemoryInfo().also { Debug.getMemoryInfo(it) } }.getOrNull()
-        ?: return 0
-        return info.getMemoryStat("summary.total-pss")?.toIntOrNull()?.takeIf { it > 0 } ?: info.totalPss
+        }.getOrNull()
+        val memtrackKb = tracked?.let { info ->
+            val total = info.getMemoryStat("summary.total-pss")?.toIntOrNull() ?: return@let 0
+            (total - info.totalPss).coerceAtLeast(0)
+        } ?: 0
+        return localPss + memtrackKb
     }
 
     /* utime + stime of this process, in clock ticks; -1 when unreadable. */
