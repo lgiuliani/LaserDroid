@@ -64,6 +64,7 @@ key are shown at the top of REMOTE.
   remaining time, live preview of the program with the engraved part,
   machine usage and maintenance counters, PAUSE and STOP (resume stays
   on the phone).
+- Live followup off: all its options are greyed out.
 - Camera: NONE (followup without camera, camera settings greyed out),
   BACK or FRONT; resolution
   640x480 / 1280x720, 5 / 10 / 15 fps, rotation in the browser,

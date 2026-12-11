@@ -2108,11 +2108,15 @@ class MainActivity : Activity() {
                 else -> CAMERA_FRONT
             }
         )
-        // Camera NONE: resolution, fps, rotation and exposure greyed out.
-        listOf(cameraQualityChips, cameraFpsChips, cameraRotationChips, cameraExposureChips).forEach {
-            it.isEnabled = !noCamera
-            it.alpha = if (noCamera) 0.35f else 1f
-        }
+        // Followup off: every option greyed out. Camera NONE: camera settings.
+        val followup = settings.webMonitorEnabled || settings.cameraEnabled
+        val followupViews = listOf(
+            cameraFacingChips, webUploadSwitch, webStatsSwitch,
+            findViewById<View>(R.id.buttonCameraNewKey)
+        )
+        val cameraViews = listOf(cameraQualityChips, cameraFpsChips, cameraRotationChips, cameraExposureChips)
+        followupViews.forEach { setUsable(it, followup) }
+        cameraViews.forEach { setUsable(it, followup && !noCamera) }
         cameraQualityChips.selectValue(if (settings.cameraHd) 1.0 else 0.0)
         cameraFpsChips.selectValue(settings.cameraFps.toDouble())
         cameraRotationChips.selectValue(settings.cameraRotation.toDouble())
@@ -2265,6 +2269,11 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.buttonCameraNewKey).setOnClickListener {
             machineService?.regenerateCameraKey()
         }
+    }
+
+    private fun setUsable(view: View, usable: Boolean) {
+        view.isEnabled = usable
+        view.alpha = if (usable) 1f else 0.35f
     }
 
     /* Camera on, after the permission if needed (onRequestPermissionsResult). */
