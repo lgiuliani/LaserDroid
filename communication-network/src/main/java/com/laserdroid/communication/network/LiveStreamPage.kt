@@ -68,6 +68,7 @@ object LiveStreamPage {
           display: flex; align-items: center; justify-content: center; background: #000; }
   #videoPane { flex: 3; }
   #previewPane { flex: 2; background: #0b0d0f; display: none; }
+  #idle { display: none; flex: 1; align-items: center; justify-content: center; color: #9aa4ae; }
   #video { transform-origin: center; }
   #preview { position: absolute; inset: 0; width: 100%; height: 100%; }
   footer { padding: 6px 12px; background: #16191d; }
@@ -116,6 +117,7 @@ object LiveStreamPage {
   <div id="cnc"></div>
   <div id="videoPane" class="pane"><img id="video" alt="camera"></div>
   <div id="previewPane" class="pane"><canvas id="preview"></canvas></div>
+  <div id="idle">Camera off · no job loaded</div>
 </main>
 <footer>
   <div class="bar"><div id="progress"></div></div>
@@ -201,6 +203,7 @@ object LiveStreamPage {
   function draw() {
     var visible = !!(preview && preview.n > 0);
     previewPane.style.display = visible ? 'flex' : 'none';
+    document.getElementById('idle').style.display = (visible || cameraOn !== false) ? 'none' : 'flex';
     fitVideo();
     if (!visible) return;
     var ratio = window.devicePixelRatio || 1;
