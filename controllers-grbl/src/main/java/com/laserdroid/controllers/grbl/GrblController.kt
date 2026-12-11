@@ -72,6 +72,17 @@ class GrblController(
         private const val RESPONSE_POLL_MILLIS = 50L
 
         const val DEFAULT_STALLED_IDLE_MILLIS = 10_000L
+
+        private val DWELL = Regex("""(?<![A-Z0-9.])G0*4(?![0-9.])""")
+        private val DWELL_SECONDS = Regex("""P\s*([0-9]*\.?[0-9]+)""")
+
+        /** Duration of a "G4 Pseconds" line in ms, 0 for any other line. */
+        internal fun dwellMillis(command: String): Long {
+            val upper = command.uppercase()
+            if (!DWELL.containsMatchIn(upper)) return 0L
+            val seconds = DWELL_SECONDS.find(upper)?.groupValues?.get(1)?.toDoubleOrNull() ?: return 0L
+            return (seconds * 1_000.0).toLong().coerceAtLeast(0L)
+        }
     }
 
     /*
@@ -840,6 +851,9 @@ class GrblController(
 
         /* Guarded by streamLock. */
         private var sent = 0
+
+        /* G4 dwell (ms) of each unanswered line, oldest first. Guarded by streamLock. */
+        private val dwellsInFlight = ArrayDeque<Long>()
         private var answered = 0
         private var closed = false
 
@@ -851,11 +865,13 @@ class GrblController(
          */
         fun discardOutstanding() {
             answered = sent
+            dwellsInFlight.clear()
         }
 
         /* Called with streamLock held. */
         fun deliverAnswer(result: CommandResult) {
             answered++
+            dwellsInFlight.removeFirstOrNull()
             results.trySend(result)
         }
 
@@ -863,6 +879,7 @@ class GrblController(
             synchronized(streamLock) {
                 check(!closed) { "Line stream closed" }
                 sent++
+                dwellsInFlight.addLast(dwellMillis(command))
             }
             transport.write("$command\n".encodeToByteArray())
         }
@@ -892,7 +909,9 @@ class GrblController(
                 }
                 /* Lost "ok": GRBL idle while a streamed line is unanswered. */
                 val idleSince = idleSinceMillis
-                if (idleSince != 0L && now - maxOf(idleSince, startedAtMillis) >= stalledIdleMillis) {
+                /* GRBL reports Idle during a G4 dwell: allow the dwells in flight. */
+                val dwells = synchronized(streamLock) { dwellsInFlight.sum() }
+                if (idleSince != 0L && now - maxOf(idleSince, startedAtMillis) >= stalledIdleMillis + dwells) {
                     return CommandResult.Timeout
                 }
             }
