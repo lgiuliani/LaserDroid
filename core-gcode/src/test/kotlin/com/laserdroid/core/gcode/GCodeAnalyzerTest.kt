@@ -227,13 +227,33 @@ class GCodeAnalyzerTest {
         val text = buildString {
             appendLine("G0 X0 Y0")
             appendLine("M3 S100 F1000")
-            repeat(100) { index -> appendLine("G1 X${index + 1}") }
+            // Zigzag: no collinear merge.
+            repeat(100) { index -> appendLine("G1 X${index + 1} Y${index % 2}") }
         }
         val capped = GCodeAnalyzer(maxPreviewSegments = 10)
             .analyze(TextGCodeSource("big.nc", text))
-        assertEquals(10, capped.preview.segmentCount)
-        assertTrue(capped.preview.truncated)
-        assertClose(100.0, capped.workDistanceMm)
+        val preview = capped.preview
+        assertTrue(preview.segmentCount in 5..10)
+        assertTrue(preview.truncated)
+        // The simplified preview covers the whole program, not its start.
+        val maxX = (0 until preview.segmentCount).maxOf { preview.x2(it) }
+        assertTrue(maxX >= 90f, "maxX=$maxX")
+        assertEquals(102, capped.executableCommands)
+    }
+
+    @Test
+    fun `collinear raster segments are merged`() {
+        val text = buildString {
+            appendLine("G0 X0 Y0")
+            appendLine("M4 S0 F3000")
+            // One scan line, power changes at every pixel.
+            repeat(1_000) { index -> appendLine("G1 X${(index + 1) * 0.1} S${100 + index % 50}") }
+        }
+        val result = GCodeAnalyzer().analyze(TextGCodeSource("raster.nc", text))
+        assertEquals(1, result.preview.segmentCount)
+        assertClose(100.0, result.preview.x2(0).toDouble())
+        assertEquals(1_002, result.preview.lineNumbers[0])
+        assertFalse(result.preview.truncated)
     }
 
     @Test
@@ -244,6 +264,6 @@ class GCodeAnalyzerTest {
         val result = GCodeAnalyzer(maxPreviewSegments = 1_000)
             .analyze("big.nc", -1, lines.toGCodeLines())
         assertEquals(200_000, result.executableCommands)
-        assertEquals(1_000, result.preview.segmentCount)
+        assertTrue(result.preview.segmentCount in 500..1_000)
     }
 }
