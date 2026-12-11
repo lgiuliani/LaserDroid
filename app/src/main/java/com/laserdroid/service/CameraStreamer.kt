@@ -68,12 +68,21 @@ class CameraStreamer(
     private var lastFrameAt = 0L
 
     /*
-     * Reused between frames (camera thread only): avoids ~1.6 MB of
+     * Reused between frames of one capture run: avoids ~1.6 MB of
      * garbage per 720p frame, hence fewer GC runs next to the
      * streaming. Only the final JPEG copy is allocated per frame.
+     * One instance per start(), captured by that run's callback: a
+     * late callback of a stopped run never shares it with the next.
      */
-    private var jpegBuffer: ByteArrayOutputStream? = null
-    private var nv21Buffer: ByteArray? = null
+    private class FrameBuffers {
+        var jpeg: ByteArrayOutputStream? = null
+        var nv21: ByteArray? = null
+
+        /* Emptied reusable JPEG buffer. */
+        fun jpegOutput(width: Int, height: Int): ByteArrayOutputStream =
+            (jpeg ?: ByteArrayOutputStream(width * height / 4).also { jpeg = it })
+                .apply { reset() }
+    }
 
     @Suppress("DEPRECATION")
     private var legacyCamera: android.hardware.Camera? = null
@@ -143,13 +152,14 @@ class CameraStreamer(
         val imageReader = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 2)
         reader = imageReader
         val interval = 1_000L / config.fps.coerceIn(1, 30)
+        val buffers = FrameBuffers()
         imageReader.setOnImageAvailableListener({ source ->
             val image = runCatching { source.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
             try {
                 val now = System.currentTimeMillis()
                 if (now - lastFrameAt >= interval) {
                     lastFrameAt = now
-                    frame = toJpeg(image, config.jpegQuality)
+                    frame = toJpeg(image, config.jpegQuality, buffers)
                     counter++
                 }
             } catch (exception: Exception) {
@@ -260,8 +270,6 @@ class CameraStreamer(
         thread = null
         handler = null
         frame = null
-        jpegBuffer = null
-        nv21Buffer = null
         log("Camera stopped.")
     }
 
@@ -305,6 +313,7 @@ class CameraStreamer(
             val frameBytes = size.width * size.height * 3 / 2
             repeat(3) { camera.addCallbackBuffer(ByteArray(frameBytes)) }
             val interval = 1_000L / config.fps.coerceIn(1, 30)
+            val buffers = FrameBuffers()
             val width = size.width
             val height = size.height
             camera.setPreviewCallbackWithBuffer { data, source ->
@@ -312,7 +321,7 @@ class CameraStreamer(
                     val now = System.currentTimeMillis()
                     if (data != null && now - lastFrameAt >= interval) {
                         lastFrameAt = now
-                        val output = jpegOutput(width, height)
+                        val output = buffers.jpegOutput(width, height)
                         YuvImage(data, ImageFormat.NV21, width, height, null)
                             .compressToJpeg(Rect(0, 0, width, height), config.jpegQuality, output)
                         frame = output.toByteArray()
@@ -388,12 +397,12 @@ class CameraStreamer(
     /*
      * YUV_420_888 (any strides) -> NV21 -> JPEG.
      */
-    private fun toJpeg(image: Image, quality: Int): ByteArray {
+    private fun toJpeg(image: Image, quality: Int, buffers: FrameBuffers): ByteArray {
         val width = image.width
         val height = image.height
         val nv21Size = width * height * 3 / 2
-        val nv21 = nv21Buffer?.takeIf { it.size == nv21Size }
-            ?: ByteArray(nv21Size).also { nv21Buffer = it }
+        val nv21 = buffers.nv21?.takeIf { it.size == nv21Size }
+            ?: ByteArray(nv21Size).also { buffers.nv21 = it }
 
         val yPlane = image.planes[0]
         val yBuffer = yPlane.buffer
@@ -419,16 +428,11 @@ class CameraStreamer(
             }
         }
 
-        val output = jpegOutput(width, height)
+        val output = buffers.jpegOutput(width, height)
         YuvImage(nv21, ImageFormat.NV21, width, height, null)
             .compressToJpeg(Rect(0, 0, width, height), quality, output)
         return output.toByteArray()
     }
-
-    /* Emptied reusable JPEG buffer (camera thread only). */
-    private fun jpegOutput(width: Int, height: Int): ByteArrayOutputStream =
-        (jpegBuffer ?: ByteArrayOutputStream(width * height / 4).also { jpegBuffer = it })
-            .apply { reset() }
 
     private companion object {
         const val LEGACY_TEXTURE_NAME = 10
