@@ -67,6 +67,14 @@ class CameraStreamer(
     private var reader: ImageReader? = null
     private var lastFrameAt = 0L
 
+    /*
+     * Reused between frames (camera thread only): avoids ~1.6 MB of
+     * garbage per 720p frame, hence fewer GC runs next to the
+     * streaming. Only the final JPEG copy is allocated per frame.
+     */
+    private var jpegBuffer: ByteArrayOutputStream? = null
+    private var nv21Buffer: ByteArray? = null
+
     @Suppress("DEPRECATION")
     private var legacyCamera: android.hardware.Camera? = null
     private var legacyTexture: SurfaceTexture? = null
@@ -109,7 +117,14 @@ class CameraStreamer(
 
         val characteristics = cameraManager.getCameraCharacteristics(cameraId)
 
-        val handlerThread = HandlerThread("laserdroid-camera").also { it.start() }
+        /*
+         * JPEG encoding runs on this thread: below the G-code
+         * streaming and USB threads (nice 0) so that it never
+         * delays an "ok" -> next line. Nice 5 stays out of the
+         * background cgroup (nice >= 10), which could starve it.
+         */
+        val handlerThread = HandlerThread("laserdroid-camera", CAMERA_THREAD_PRIORITY)
+            .also { it.start() }
         val cameraHandler = Handler(handlerThread.looper)
         thread = handlerThread
         handler = cameraHandler
@@ -245,6 +260,8 @@ class CameraStreamer(
         thread = null
         handler = null
         frame = null
+        jpegBuffer = null
+        nv21Buffer = null
         log("Camera stopped.")
     }
 
@@ -295,7 +312,7 @@ class CameraStreamer(
                     val now = System.currentTimeMillis()
                     if (data != null && now - lastFrameAt >= interval) {
                         lastFrameAt = now
-                        val output = ByteArrayOutputStream(width * height / 4)
+                        val output = jpegOutput(width, height)
                         YuvImage(data, ImageFormat.NV21, width, height, null)
                             .compressToJpeg(Rect(0, 0, width, height), config.jpegQuality, output)
                         frame = output.toByteArray()
@@ -374,7 +391,9 @@ class CameraStreamer(
     private fun toJpeg(image: Image, quality: Int): ByteArray {
         val width = image.width
         val height = image.height
-        val nv21 = ByteArray(width * height * 3 / 2)
+        val nv21Size = width * height * 3 / 2
+        val nv21 = nv21Buffer?.takeIf { it.size == nv21Size }
+            ?: ByteArray(nv21Size).also { nv21Buffer = it }
 
         val yPlane = image.planes[0]
         val yBuffer = yPlane.buffer
@@ -400,13 +419,19 @@ class CameraStreamer(
             }
         }
 
-        val output = ByteArrayOutputStream(width * height / 4)
+        val output = jpegOutput(width, height)
         YuvImage(nv21, ImageFormat.NV21, width, height, null)
             .compressToJpeg(Rect(0, 0, width, height), quality, output)
         return output.toByteArray()
     }
 
+    /* Emptied reusable JPEG buffer (camera thread only). */
+    private fun jpegOutput(width: Int, height: Int): ByteArrayOutputStream =
+        (jpegBuffer ?: ByteArrayOutputStream(width * height / 4).also { jpegBuffer = it })
+            .apply { reset() }
+
     private companion object {
         const val LEGACY_TEXTURE_NAME = 10
+        const val CAMERA_THREAD_PRIORITY = 5
     }
 }

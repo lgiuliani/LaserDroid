@@ -47,6 +47,14 @@ class SystemStats(
     private var lastCpu: LongArray? = null
     private var lastFrameNumber = -1L
 
+    /*
+     * Debug.getMemoryInfo walks /proc/self/smaps (tens of ms of CPU
+     * on old phones, under the process memory lock): refreshed every
+     * PSS_REFRESH_MILLIS only, not at every 2 s page poll.
+     */
+    private var pssKb = 0
+    private var pssAt = 0L
+
     /* thermal_zoneN -> type, read once through root. */
     private var zoneTypes: Map<String, String>? = null
 
@@ -59,7 +67,10 @@ class SystemStats(
         val elapsedSeconds = if (lastAt > 0L) (now - lastAt) / 1_000.0 else 0.0
 
         // LaserDroid process.
-        val pssKb = appPssKb()
+        if (pssAt == 0L || now - pssAt >= PSS_REFRESH_MILLIS) {
+            pssKb = appPssKb()
+            pssAt = now
+        }
         val appTicks = readAppTicks()
         val appCpu = if (appTicks >= 0 && lastAppTicks >= 0 && elapsedSeconds > 0.2) {
             100.0 * (appTicks - lastAppTicks) / ticksPerSecond / elapsedSeconds
@@ -241,6 +252,7 @@ class SystemStats(
         com.laserdroid.communication.network.LiveStreamServer.jsonString(value)
 
     private companion object {
+        const val PSS_REFRESH_MILLIS = 10_000L
         val SOC_SENSORS = listOf("tsens", "cpu", "soc", "apc", "krait", "mtktscpu")
         // Shell built-ins only: no process started per sample (would load the CPU being measured).
         const val ROOT_SCRIPT =

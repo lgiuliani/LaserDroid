@@ -115,6 +115,7 @@ class MainActivity : Activity() {
         private const val REQUEST_NOTIFICATIONS = 4203
 
         private const val JOB_DISPLAY_REFRESH_MS = 1_000L
+        private const val JOB_RENDER_INTERVAL_MS = 200L
 
         private const val PAGE_JOG = 0
         private const val PAGE_JOB = 1
@@ -1233,8 +1234,20 @@ class MainActivity : Activity() {
         jobObserverJob?.cancel()
         jobObserverJob =
             activityScope.launch {
+                /*
+                 * The snapshot changes at every sent / acknowledged
+                 * line (hundreds per second): each render redraws the
+                 * whole preview (up to 200 000 segments) on the main
+                 * and render threads, competing with the streaming.
+                 * While a job runs, render at most every
+                 * JOB_RENDER_INTERVAL_MS: the StateFlow keeps only the
+                 * latest value meanwhile, nothing is lost.
+                 */
                 service.jobSnapshot.collect { job ->
                     renderJob(job)
+                    if (job.state.isActive) {
+                        delay(JOB_RENDER_INTERVAL_MS.milliseconds)
+                    }
                 }
             }
 
