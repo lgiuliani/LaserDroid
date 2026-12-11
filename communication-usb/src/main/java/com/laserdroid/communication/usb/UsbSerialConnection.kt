@@ -99,6 +99,18 @@ class UsbSerialConnection(
                     }
                 )
 
+            /*
+             * Several USB read requests kept queued: a packet that
+             * arrives while the reader thread handles the previous one
+             * has a buffer ready. Measured: whole "ok\r\n" packets lost
+             * one by one with a single request (job stalls). Kept
+             * optional: older stacks may refuse it.
+             */
+            runCatching {
+                manager.readBufferSize = READ_BUFFER_BYTES
+                manager.setReadQueue(READ_QUEUE_BUFFERS)
+            }
+
             ioManager = manager
 
             manager.start()
@@ -155,6 +167,11 @@ class UsbSerialConnection(
             data,
             2_000
         )
+    }
+
+    private companion object {
+        const val READ_BUFFER_BYTES = 256
+        const val READ_QUEUE_BUFFERS = 8
     }
 
     /* The device may already be gone: a close failure is expected. */

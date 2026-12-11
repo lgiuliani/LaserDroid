@@ -532,6 +532,13 @@ class MachineService : Service() {
 
             usbTransport = transport
             grblController = controller
+            controller.onLostAcknowledgements = { count ->
+                // Kept whatever the log level: lines assumed executed.
+                logBook.error(
+                    "Lost ok: $count line(s) assumed executed (GRBL idle), " +
+                            "last sent line ${jobSnapshot.value.currentLine ?: "?"}"
+                )
+            }
             machineManager = manager
             connectedDeviceId = device.deviceId
 
@@ -772,6 +779,10 @@ class MachineService : Service() {
             }
             JobState.COMPLETED -> {
                 logBook.info("JOB COMPLETED$message")
+                // Kept whatever the log level: lost "ok" diagnosis.
+                grblController?.lostAcknowledgements?.takeIf { it > 0 }?.let {
+                    logBook.error("Job completed; lost ok resynced since connection: $it")
+                }
                 soundPlayer.play(SoundPlayer.Sound.JOB_DONE)
                 notifyJobFinished("Job completed", job)
             }
@@ -780,7 +791,8 @@ class MachineService : Service() {
                 // Diagnostic of lost "ok": kept in the log whatever its level.
                 logBook.error(
                     "  sent ${job.commandsSent}, acknowledged ${job.commandsAcknowledged}, " +
-                            "USB chunks dropped ${usbTransport?.droppedChunks ?: "n/a"}"
+                            "USB chunks dropped ${usbTransport?.droppedChunks ?: "n/a"}, " +
+                            "lost ok resynced ${grblController?.lostAcknowledgements ?: "n/a"}"
                 )
                 grblController?.recentTraffic()?.forEach { logBook.error("  $it") }
                 soundPlayer.play(SoundPlayer.Sound.ERROR)

@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
 package com.laserdroid.controllers.grbl
 
 import com.laserdroid.communication.api.ConnectionState
@@ -29,6 +31,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -50,13 +54,15 @@ import kotlin.time.Duration.Companion.milliseconds
 class GrblController(
     private val transport: SerialTransport,
     /**
-     * Streamed lines: GRBL reporting Idle for this long while an
-     * answer is still awaited means the "ok" was lost (GRBL has
-     * nothing left to run). The stream then fails with Timeout
-     * instead of waiting forever: status reports keep restarting
-     * the inactivity timeout, so without this a lost "ok" stalls
-     * the job silently. Longer than any realistic G4 dwell (GRBL
-     * reports Idle during a dwell).
+     * Streamed lines: GRBL reporting Idle for this long (plus the
+     * G4 dwells in flight: GRBL is Idle during a dwell) while
+     * answers are still awaited means those "ok" were lost: an
+     * Idle GRBL has executed every complete line it received
+     * (measured: head at the last sent line). The lines in flight
+     * are then counted as acknowledged and the stream goes on
+     * ([lostAcknowledgements] counts them). Without this, lost
+     * "ok" accumulate until the character counting believes the
+     * GRBL buffer full and the job stalls.
      */
     private val stalledIdleMillis: Long = DEFAULT_STALLED_IDLE_MILLIS
 ) : CncController {
@@ -71,7 +77,7 @@ class GrblController(
 
         private const val RESPONSE_POLL_MILLIS = 50L
 
-        const val DEFAULT_STALLED_IDLE_MILLIS = 10_000L
+        const val DEFAULT_STALLED_IDLE_MILLIS = 1_500L
 
         private const val TRAFFIC_ENTRIES = 48
 
@@ -117,6 +123,15 @@ class GrblController(
      */
     fun recentTraffic(): List<String> =
         synchronized(traffic) { traffic.toList() } + "last status ${lastStatusLine ?: "-"}"
+
+    /** Called (stream coroutine) at each resynchronization with the number of lost "ok". */
+    @Volatile
+    var onLostAcknowledgements: ((Int) -> Unit)? = null
+
+    /** Streamed lines acknowledged by resynchronization (lost "ok"), since creation. */
+    @Volatile
+    var lostAcknowledgements = 0
+        private set
 
     /* Since when status reports say Idle without interruption; 0: not Idle. */
     @Volatile
@@ -896,8 +911,33 @@ class GrblController(
             dwellsInFlight.clear()
         }
 
+        /*
+         * GRBL idle with lines unanswered: their "ok" were lost.
+         * Counts them as acknowledged (one result each, in order).
+         */
+        fun resynchronize(): Boolean {
+            val missing = synchronized(streamLock) {
+                val count = (sent - answered).coerceAtLeast(0)
+                answered = sent
+                dwellsInFlight.clear()
+                count
+            }
+            if (missing == 0) return false
+            lostAcknowledgements += missing
+            trace("resync: $missing lost ok")
+            runCatching { onLostAcknowledgements?.invoke(missing) }
+            repeat(missing) { results.trySend(CommandResult.Acknowledged) }
+            return true
+        }
+
         /* Called with streamLock held. */
         fun deliverAnswer(result: CommandResult) {
+            if (answered >= sent && result == CommandResult.Acknowledged) {
+                // Late "ok" of a resynchronized line: must not free
+                // room for a line GRBL has not answered yet.
+                trace("late ok ignored")
+                return
+            }
             answered++
             dwellsInFlight.removeFirstOrNull()
             results.trySend(result)
@@ -918,8 +958,17 @@ class GrblController(
         ): CommandResult {
             val startedAtMillis = nowMillis()
             while (true) {
-                val result = withTimeoutOrNull(RESPONSE_POLL_MILLIS.milliseconds) {
-                    results.receive()
+                /*
+                 * select, not withTimeoutOrNull { receive() }: a
+                 * timeout racing with the delivery cancels receive()
+                 * after it took the element, which is then LOST
+                 * (prompt cancellation). That was the lost "ok":
+                 * about one per 10 000 lines, more often while GRBL
+                 * is slow to answer (end of row moves).
+                 */
+                val result = select<CommandResult?> {
+                    results.onReceive { it }
+                    onTimeout(RESPONSE_POLL_MILLIS) { null }
                 }
                 if (result != null) {
                     return result
@@ -941,7 +990,8 @@ class GrblController(
                 /* GRBL reports Idle during a G4 dwell: allow the dwells in flight. */
                 val dwells = synchronized(streamLock) { dwellsInFlight.sum() }
                 if (idleSince != 0L && now - maxOf(idleSince, startedAtMillis) >= stalledIdleMillis + dwells) {
-                    return CommandResult.Timeout
+                    /* Nothing to resynchronize: unknown stall, fail (resumable) rather than hang. */
+                    if (!resynchronize()) return CommandResult.Timeout
                 }
             }
         }

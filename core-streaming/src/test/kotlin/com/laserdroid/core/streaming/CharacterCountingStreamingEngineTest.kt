@@ -152,7 +152,7 @@ class CharacterCountingStreamingEngineTest {
     }
 
     @Test
-    fun `lost ok while GRBL reports Idle fails instead of hanging`() = runBlocking {
+    fun `lost ok while GRBL reports Idle is resynchronized`() = runBlocking {
         val transport = FakeSerialTransport()
         transport.timeoutAtCommand = 5
         val controller = GrblController(transport, stalledIdleMillis = 300)
@@ -170,8 +170,10 @@ class CharacterCountingStreamingEngineTest {
         val result = withTimeout(5_000) { run.await() }
         reports.cancel()
 
-        assertIs<StreamingState.Failed>(result)
-        assertEquals(StreamingFailure.Timeout, result.reason)
+        assertIs<StreamingState.Completed>(result)
+        assertEquals(200, result.commandsSent)
+        assertEquals(200, transport.simulator.receivedCommands.size)
+        assertEquals(1, controller.lostAcknowledgements)
         controller.close()
     }
 
