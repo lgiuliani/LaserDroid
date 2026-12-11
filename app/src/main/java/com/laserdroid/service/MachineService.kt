@@ -430,7 +430,7 @@ class MachineService : Service() {
     }
 
     /* Clean shutdown through the power manager, else kernel power-off. */
-    private suspend fun shutdownPhone(): Boolean =
+    suspend fun shutdownPhone(): Boolean =
         runSu("sync; svc power shutdown") || runSu("sync; reboot -p")
 
     /**
@@ -1393,12 +1393,12 @@ class MachineService : Service() {
     )
 
     /*
-     * The web page server runs for the live camera, the job follow-up
-     * (no camera), the statistics and / or the G-code web upload (same
-     * port, same access key).
+     * The web page server runs while the live followup is on (SERVER),
+     * with or without camera. G-code upload and statistics are options
+     * of that page.
      */
     private val AppSettings.webPageNeeded: Boolean
-        get() = cameraEnabled || webUploadEnabled || webStatsEnabled || webMonitorEnabled
+        get() = cameraEnabled || webMonitorEnabled
 
     private fun applyCameraSettings(value: AppSettings) {
         if (!value.cameraEnabled && cameraApplied) {

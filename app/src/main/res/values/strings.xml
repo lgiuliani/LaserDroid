@@ -31,7 +31,7 @@
     <string name="tab_machine">MACHINE</string>
     <string name="tab_settings">SETTINGS</string>
     <string name="remote_section_server">GRBL SERVER (LaserGRBL, LightBurn)</string>
-    <string name="remote_section_camera">LIVE CAMERA (BROWSER)</string>
+    <string name="remote_section_camera">LIVE FOLLOWUP (BROWSER)</string>
     <string name="activity_main_offline">OFFLINE</string>
     <string name="activity_main_x_y">X  ---.---  Y  ---.---</string>
     <string name="activity_main_pc">PC</string>
@@ -54,7 +54,7 @@
     <string name="server_bridge_feed_hold_if_the_pc_is_lost">Bridge: feed hold if the PC is lost</string>
     <string name="server_disconnect_pc">DISCONNECT PC</string>
     <string name="server_any_grbl_sender_with_a_telnet_raw_tcp_or">Any GRBL sender with a Telnet (raw TCP) or WebSocket connection can use this server: LaserGRBL, LightBurn (TCP), etc.</string>
-    <string name="server_live_camera_http_8080">Live camera (http 8080)</string>
+    <string name="server_live_camera_http_8080">Live followup (http 8080)</string>
     <string name="server_camera">CAMERA</string>
     <string name="server_resolution">RESOLUTION</string>
     <string name="server_frames_per_second">FRAMES PER SECOND</string>
@@ -70,13 +70,10 @@
     <string name="settings_check_machine_limits_130_131">Check machine limits ($130/$131)</string>
     <string name="settings_start_frame_and_center_are_refused_when">START, FRAME and CENTER are refused when the program, placed at the work origin, leaves the machine travel.</string>
     <string name="settings_phone">PHONE</string>
-    <string name="settings_web_page">WEB PAGE</string>
-    <string name="settings_web_monitor">Follow the job from a browser (without camera)</string>
-    <string name="settings_web_monitor_help">Web page on even with the camera off: state, position, progress, times, preview, CNC counters, PAUSE / STOP. Address and key in REMOTE.</string>
     <string name="settings_web_stats">Show phone statistics on the web page</string>
     <string name="settings_web_stats_help">RAM, CPU and temperatures of the phone and LaserDroid, camera resolution and frame rate. Phone CPU and SoC temperature need root on recent Android.</string>
     <string name="settings_web_upload">Send G-code files from a browser</string>
-    <string name="settings_web_upload_help">Drop a .nc / .gcode file on the web page (address and key in REMOTE). Stored in JOB menu, Received from remote, and loaded (READY), never started.</string>
+    <string name="settings_web_upload_help">Drop a .nc / .gcode file on the web page (address and key above). Stored in JOB menu, Received from remote, and loaded (READY), never started.</string>
     <string name="settings_start_laserdroid_when_the_phone_starts">Start LaserDroid when the phone starts</string>
     <string name="settings_kiosk_lock">Lock the phone on LaserDroid (dedicated mode)</string>
     <string name="settings_use_laserdroid_as_home_screen_kiosk">Use LaserDroid as home screen (kiosk)</string>
