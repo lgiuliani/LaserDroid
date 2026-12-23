@@ -70,12 +70,15 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -84,10 +87,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Foreground service owning the machine backend:
@@ -113,6 +119,8 @@ class MachineService : Service() {
         private const val LOG_DIRECTORY = "logs"
         /** GRBL output still counted as the answer to a MACHINE tab request. */
         private const val CONSOLE_ANSWER_GRACE_MILLIS = 2_000L
+        private const val STATUS_REPORT_TIMEOUT_MILLIS = 2_000L
+        private val STATUS_REPORT = Regex("<[^<>\r\n]+>")
         private const val WAKE_LOCK_TAG = "LaserDroid:job"
         private const val REMOTE_WAKE_LOCK_TAG = "LaserDroid:remote-client"
 
@@ -662,6 +670,30 @@ class MachineService : Service() {
         } finally {
             consoleAnswersUntil = SystemClock.elapsedRealtime() + CONSOLE_ANSWER_GRACE_MILLIS
             consoleRequests.decrementAndGet()
+        }
+    }
+
+    /**
+     * Sends `?` and returns the raw GRBL report (`<Idle|MPos:...>`),
+     * or null without answer.
+     */
+    suspend fun readStatusReport(manager: MachineManager): String? {
+        val transport = usbTransport ?: return null
+        return withTimeoutOrNull(STATUS_REPORT_TIMEOUT_MILLIS) {
+            coroutineScope {
+                /* Listening before `?` is sent: the answer cannot be missed. */
+                val report = async(start = CoroutineStart.UNDISPATCHED) {
+                    val received = StringBuilder()
+                    transport.incomingData
+                        .mapNotNull { data ->
+                            received.append(data.decodeToString())
+                            STATUS_REPORT.find(received)?.value
+                        }
+                        .first()
+                }
+                manager.requestStatus()
+                report.await()
+            }
         }
     }
 

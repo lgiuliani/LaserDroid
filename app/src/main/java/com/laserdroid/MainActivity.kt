@@ -949,11 +949,12 @@ class MainActivity : Activity() {
      */
 
     private fun requestGrblStatus() {
+        val service = machineService ?: return
         val manager = requireMachineManager(::appendConsole) ?: return
         activityScope.launch {
             runCatching {
                 appendConsole("TX: ?")
-                manager.requestStatus()
+                appendConsole(service.readStatusReport(manager) ?: "Status: no answer.")
             }.onFailure { appendConsole("Status error: ${describe(it)}") }
         }
     }
