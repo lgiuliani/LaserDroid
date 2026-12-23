@@ -69,6 +69,8 @@
     <string name="settings_fills_the_grbl_buffer_smoother_raster_en">Fills the GRBL buffer: smoother raster engraving. Off: one line at a time (send/response). Applies to the next job.</string>
     <string name="settings_check_machine_limits_130_131">Check machine limits ($130/$131)</string>
     <string name="settings_start_frame_and_center_are_refused_when">START, FRAME and CENTER are refused when the program, placed at the work origin, leaves the machine travel.</string>
+    <string name="settings_auto_connect">Connect to the CNC at launch</string>
+    <string name="settings_auto_connect_help">One attempt when LaserDroid opens, waiting up to 15 s for the USB adapter. Never starts or resumes a job.</string>
     <string name="settings_phone">PHONE</string>
     <string name="settings_web_stats">Show phone statistics on the web page</string>
     <string name="settings_web_stats_help">RAM, CPU and temperatures of the phone and LaserDroid, camera resolution and frame rate. Phone CPU and SoC temperature need root on recent Android.</string>

@@ -46,6 +46,24 @@
             android:text="@string/tab_machine" />
 
         <Switch
+            android:id="@+id/switchAutoConnect"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:paddingStart="6dp"
+            android:text="@string/settings_auto_connect"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="6dp"
+            android:paddingBottom="4dp"
+            android:text="@string/settings_auto_connect_help"
+            android:textColor="@color/ld_text_secondary"
+            android:textSize="11sp" />
+
+        <Switch
             android:id="@+id/switchZAxis"
             android:layout_width="match_parent"
             android:layout_height="48dp"

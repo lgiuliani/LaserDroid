@@ -9,6 +9,10 @@ import java.io.IOException
 import com.hoho.android.usbserial.driver.UsbSerialProber
 import com.hoho.android.usbserial.util.SerialInputOutputManager
 
+/** True when a serial driver exists for [device] (not a keyboard, a hub...). */
+fun isUsbSerialAdapter(device: UsbDevice): Boolean =
+    UsbSerialProber.getDefaultProber().probeDevice(device) != null
+
 /**
  * Opens a USB serial adapter (CH340, CP210x, FTDI, PL2303, CDC/ACM)
  * with usb-serial-for-android at 115200 8N1 and forwards the
