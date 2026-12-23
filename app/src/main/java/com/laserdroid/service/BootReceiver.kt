@@ -15,7 +15,8 @@ import com.laserdroid.MainActivity
  * the "Display over other apps" permission, or LaserDroid set as
  * the home app (kiosk), which starts it anyway.
  *
- * Never connects or starts a job: the user still presses Connect.
+ * Never starts a job. The screen connects to the CNC only when
+ * "Connect to the CNC at launch" is on (SETTINGS).
  */
 class BootReceiver : BroadcastReceiver() {
 

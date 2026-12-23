@@ -6,7 +6,7 @@ the CNC over USB OTG and drives it alone: no PC is needed during a
 job. It can also receive programs from LaserGRBL / LightBurn over
 Wi-Fi, and let you follow the engraving from any browser.
 
-Kotlin, Android 10+ (API 29). Current version: 0.17.9.
+Kotlin, Android 10+ (API 29). Current version: 0.18.0.
 
 ## Screens
 
@@ -92,6 +92,8 @@ Never point the camera at the laser beam or its direct reflection.
 
 - Low laser power for FRAME and the LASER button (% of `$30`), FRAME /
   CENTER speed.
+- Connect to the CNC at launch: one attempt when LaserDroid opens (waits
+  up to 15 s for the USB adapter). Never starts or resumes a job.
 - Z axis (Z+ / Z- in JOG, Z in SET ZERO).
 - Fast streaming (character counting): fills the GRBL buffer, smoother
   raster engraving. Off: send/response, one line at a time.
