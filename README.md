@@ -6,7 +6,7 @@ the CNC over USB OTG and drives it alone: no PC is needed during a
 job. It can also receive programs from LaserGRBL / LightBurn over
 Wi-Fi, and let you follow the engraving from any browser.
 
-Kotlin, Android 10+ (API 29). Current version: 0.18.0.
+Kotlin, Android 10+ (API 29). Current version: 0.18.1.
 
 ## Screens
 
@@ -86,7 +86,7 @@ Never point the camera at the laser beam or its direct reflection.
   their text.
 - STATS: laser time, job time, jobs completed, lens cleaning and belts
   check reminders (confirmed once serviced).
-- Log of the app (level set in SETTINGS).
+- Log of the app (level set in SETTINGS). Results of the buttons and commands of this tab are always shown, whatever the level.
 
 ### SETTINGS
 

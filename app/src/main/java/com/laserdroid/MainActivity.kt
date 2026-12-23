@@ -776,10 +776,12 @@ class MainActivity : Activity() {
         autoConnectJob = null
     }
 
-    private fun requireMachineManager(): MachineManager? {
+    private fun requireMachineManager(
+        report: (String) -> Unit = ::appendLog
+    ): MachineManager? {
         val manager = machineService?.manager
         if (manager == null) {
-            appendLog("Machine is not connected.")
+            report("Machine is not connected.")
         }
         return manager
     }
@@ -842,16 +844,16 @@ class MainActivity : Activity() {
         val devices = usbManager.deviceList.values.toList()
 
         if (devices.isEmpty()) {
-            appendLog("No USB device detected.")
+            appendConsole("No USB device detected.")
             return
         }
 
-        appendLog("${devices.size} USB device(s) detected")
+        appendConsole("${devices.size} USB device(s) detected")
         devices.forEachIndexed { index, device ->
             val manufacturer = runCatching { device.manufacturerName }.getOrNull() ?: "Unknown"
             val product = runCatching { device.productName }.getOrNull() ?: "Unknown"
             val permission = if (usbManager.hasPermission(device)) "granted" else "not granted"
-            appendLog(
+            appendConsole(
                 "  ${index + 1}: ${device.deviceName} " +
                         "VID=${device.vendorId} PID=${device.productId} " +
                         "$manufacturer / $product, permission $permission"
@@ -1022,48 +1024,52 @@ class MainActivity : Activity() {
      */
 
     private fun requestGrblStatus() {
-        val manager = requireMachineManager() ?: return
+        val service = machineService ?: return
+        val manager = requireMachineManager(::appendConsole) ?: return
         activityScope.launch {
             runCatching {
-                appendLog("TX: ?")
-                manager.requestStatus()
-            }.onFailure { appendLog("Status error: ${describe(it)}") }
+                appendConsole("TX: ?")
+                appendConsole(service.readStatusReport(manager) ?: "Status: no answer.")
+            }.onFailure { appendConsole("Status error: ${describe(it)}") }
         }
     }
 
     private fun requestGrblSettings() {
-        val manager = requireMachineManager() ?: return
+        val service = machineService ?: return
+        val manager = requireMachineManager(::appendConsole) ?: return
         activityScope.launch {
             runCatching {
-                appendLog("TX: \$\$")
-                appendLog("Settings result: ${manager.requestSettings()}")
-            }.onFailure { appendLog("Settings error: ${describe(it)}") }
+                appendConsole("TX: \$\$")
+                appendConsole("Settings result: ${service.consoleRequest { manager.requestSettings() }}")
+            }.onFailure { appendConsole("Settings error: ${describe(it)}") }
         }
     }
 
     private fun requestGrblBuildInfo() {
-        val manager = requireMachineManager() ?: return
+        val service = machineService ?: return
+        val manager = requireMachineManager(::appendConsole) ?: return
         activityScope.launch {
             runCatching {
-                appendLog("TX: \$I")
-                appendLog("Identification result: ${manager.requestBuildInfo()}")
-            }.onFailure { appendLog("Identification error: ${describe(it)}") }
+                appendConsole("TX: \$I")
+                appendConsole("Identification result: ${service.consoleRequest { manager.requestBuildInfo() }}")
+            }.onFailure { appendConsole("Identification error: ${describe(it)}") }
         }
     }
 
     private fun unlockMachine() {
-        val manager = requireMachineManager() ?: return
+        val service = machineService ?: return
+        val manager = requireMachineManager(::appendConsole) ?: return
         activityScope.launch {
             runCatching {
-                appendLog("TX: \$X")
-                appendLog("Unlock result: ${manager.unlock()}")
-            }.onFailure { appendLog("Unlock error: ${describe(it)}") }
+                appendConsole("TX: \$X")
+                appendConsole("Unlock result: ${service.consoleRequest { manager.unlock() }}")
+            }.onFailure { appendConsole("Unlock error: ${describe(it)}") }
         }
     }
 
     private fun confirmSoftReset() {
         val service = machineService ?: return
-        val manager = requireMachineManager() ?: return
+        val manager = requireMachineManager(::appendConsole) ?: return
 
         AlertDialog.Builder(this)
             .setTitle("Soft reset (Ctrl-X)")
@@ -1071,13 +1077,15 @@ class MainActivity : Activity() {
             .setPositiveButton("Reset") { _, _ ->
                 activityScope.launch {
                     runCatching {
-                        if (service.jobSnapshot.value.state.isActive) {
-                            service.jobManager.stop(immediate = true)
-                        } else {
-                            manager.softReset()
+                        service.consoleRequest {
+                            if (service.jobSnapshot.value.state.isActive) {
+                                service.jobManager.stop(immediate = true)
+                            } else {
+                                manager.softReset()
+                            }
                         }
-                        appendLog("TX: Ctrl-X (soft reset)")
-                    }.onFailure { appendLog("Reset error: ${describe(it)}") }
+                        appendConsole("TX: Ctrl-X (soft reset)")
+                    }.onFailure { appendConsole("Reset error: ${describe(it)}") }
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -1087,19 +1095,20 @@ class MainActivity : Activity() {
     private fun sendConsoleCommand() {
         val command = commandInput.text?.toString()?.trim().orEmpty()
         if (command.isEmpty()) return
-        val manager = requireMachineManager() ?: return
+        val service = machineService ?: return
+        val manager = requireMachineManager(::appendConsole) ?: return
 
         commandInput.setText("")
         activityScope.launch {
             runCatching {
-                appendLog("TX: $command")
-                val result = manager.sendCommand(command)
+                appendConsole("TX: $command")
+                val result = service.consoleRequest { manager.sendCommand(command) }
                 if (result != CommandResult.Acknowledged) {
-                    appendLog("Result: ${describeResult(result)}")
+                    appendConsole("Result: ${describeResult(result)}")
                 } else {
-                    appendLog("ok")
+                    appendConsole("ok")
                 }
-            }.onFailure { appendLog("Command error: ${describe(it)}") }
+            }.onFailure { appendConsole("Command error: ${describe(it)}") }
         }
     }
 
@@ -2552,6 +2561,16 @@ class MainActivity : Activity() {
         val service = machineService
         if (service != null) {
             service.logBook.info(message)
+        } else {
+            displayLogLine(message)
+        }
+    }
+
+    /* Result of a MACHINE tab button: shown whatever the log level. */
+    private fun appendConsole(message: String) {
+        val service = machineService
+        if (service != null) {
+            service.logBook.log(LogLevel.INFO, message, alwaysShown = true)
         } else {
             displayLogLine(message)
         }

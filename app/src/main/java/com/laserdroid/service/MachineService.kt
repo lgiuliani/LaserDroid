@@ -68,13 +68,17 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -83,10 +87,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Foreground service owning the machine backend:
@@ -110,6 +117,10 @@ class MachineService : Service() {
         /** Programs captured from LaserGRBL. */
         private const val LASERGRBL_PREFIX = "lasergrbl_"
         private const val LOG_DIRECTORY = "logs"
+        /** GRBL output still counted as the answer to a MACHINE tab request. */
+        private const val CONSOLE_ANSWER_GRACE_MILLIS = 2_000L
+        private const val STATUS_REPORT_TIMEOUT_MILLIS = 2_000L
+        private val STATUS_REPORT = Regex("<[^<>\r\n]+>")
         private const val WAKE_LOCK_TAG = "LaserDroid:job"
         private const val REMOTE_WAKE_LOCK_TAG = "LaserDroid:remote-client"
 
@@ -637,6 +648,58 @@ class MachineService : Service() {
      * ----------------------------------------------------
      */
 
+    private val consoleRequests = AtomicInteger(0)
+
+    @Volatile
+    private var consoleAnswersUntil = 0L
+
+    /* True while GRBL output answers a MACHINE tab button or command. */
+    private val isConsoleAnswer: Boolean
+        get() = consoleRequests.get() > 0 ||
+                SystemClock.elapsedRealtime() < consoleAnswersUntil
+
+    /**
+     * Runs a MACHINE tab request: the GRBL output it triggers is shown
+     * whatever the log level. The events are collected separately and
+     * the reset banner comes late, hence the grace period.
+     */
+    suspend fun <T> consoleRequest(block: suspend () -> T): T {
+        consoleRequests.incrementAndGet()
+        try {
+            return block()
+        } finally {
+            consoleAnswersUntil = SystemClock.elapsedRealtime() + CONSOLE_ANSWER_GRACE_MILLIS
+            consoleRequests.decrementAndGet()
+        }
+    }
+
+    /**
+     * Sends `?` and returns the raw GRBL report (`<Idle|MPos:...>`),
+     * or null without answer.
+     */
+    suspend fun readStatusReport(manager: MachineManager): String? {
+        val transport = usbTransport ?: return null
+        return withTimeoutOrNull(STATUS_REPORT_TIMEOUT_MILLIS) {
+            coroutineScope {
+                /* Listening before `?` is sent: the answer cannot be missed. */
+                val report = async(start = CoroutineStart.UNDISPATCHED) {
+                    val received = StringBuilder()
+                    transport.incomingData
+                        .mapNotNull { data ->
+                            received.append(data.decodeToString())
+                            STATUS_REPORT.find(received)?.value
+                        }
+                        .first()
+                }
+                manager.requestStatus()
+                report.await()
+            }
+        }
+    }
+
+    private fun logGrblOutput(level: LogLevel, message: String) =
+        logBook.log(level, message, alwaysShown = isConsoleAnswer)
+
     private fun observeBackend(manager: MachineManager) {
         backendObserverJobs.forEach { it.cancel() }
 
@@ -687,7 +750,7 @@ class MachineService : Service() {
             manager.controllerEvents.collect { event ->
                 when (event) {
                     is ControllerEvent.SettingReceived ->
-                        logBook.info("\$${event.number}=${event.value}")
+                        logGrblOutput(LogLevel.INFO, "\$${event.number}=${event.value}")
                     is ControllerEvent.MessageReceived -> {
                         if (event.message.startsWith("[VER:")) {
                             firmwareVersion = event.message.removePrefix("[VER:").removeSuffix("]")
@@ -696,14 +759,14 @@ class MachineService : Service() {
                             cachedBuildInfo = cachedBuildInfo.filter { it.startsWith("[VER:") } +
                                     event.message
                         }
-                        logBook.info(event.message)
+                        logGrblOutput(LogLevel.INFO, event.message)
                     }
                     is ControllerEvent.ErrorReceived ->
-                        logBook.error("GRBL ${event.message}")
+                        logGrblOutput(LogLevel.ERROR, "GRBL ${event.message}")
                     is ControllerEvent.AlarmReceived ->
-                        logBook.error("GRBL ${event.message}")
+                        logGrblOutput(LogLevel.ERROR, "GRBL ${event.message}")
                     is ControllerEvent.ResetDetected ->
-                        logBook.warning("GRBL restarted: ${event.banner}")
+                        logGrblOutput(LogLevel.WARNING, "GRBL restarted: ${event.banner}")
                     ControllerEvent.Connected,
                     ControllerEvent.Disconnected -> Unit
                 }

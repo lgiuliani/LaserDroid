@@ -71,8 +71,13 @@ class LogBook(
                 messageLevel.ordinal <= current.ordinal
     }
 
-    fun log(messageLevel: LogLevel, message: String) {
-        if (!isEnabled(messageLevel)) return
+    /**
+     * [alwaysShown]: the line reaches the console whatever the level
+     * (answer to a MACHINE tab button). The file still follows the level.
+     */
+    fun log(messageLevel: LogLevel, message: String, alwaysShown: Boolean = false) {
+        val enabled = isEnabled(messageLevel)
+        if (!enabled && !alwaysShown) return
 
         val now = Date()
         val marker = when (messageLevel) {
@@ -91,6 +96,8 @@ class LogBook(
             }
         }
         _entries.tryEmit(line)
+
+        if (!enabled) return
 
         val fileLine = synchronized(fileTimeFormat) { fileTimeFormat.format(now) } +
                 " " + messageLevel.name + " " + message
