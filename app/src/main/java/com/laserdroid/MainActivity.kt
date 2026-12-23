@@ -39,6 +39,7 @@ import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.laserdroid.communication.usb.isUsbSerialAdapter
 import com.laserdroid.controllers.api.CommandResult
 import com.laserdroid.controllers.api.JogRequest
 import com.laserdroid.controllers.api.MachinePosition
@@ -73,8 +74,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -143,6 +146,16 @@ class MainActivity : Activity() {
          */
         private const val SCULPFUN_VENDOR_ID = 6790
         private const val SCULPFUN_PRODUCT_ID = 29987
+
+        /* Connection at launch: the adapter may appear late (boot). */
+        private const val AUTO_CONNECT_WAIT_MS = 15_000L
+        private const val AUTO_CONNECT_POLL_MS = 500L
+
+        /*
+         * One attempt per launch. Static: a rotation during the
+         * attempt restarts it, a rotation afterwards does not.
+         */
+        private var autoConnectPending = true
     }
 
     private val activityScope = MainScope()
@@ -165,6 +178,7 @@ class MainActivity : Activity() {
     private lateinit var settingsPanel: View
     private lateinit var lowPowerChips: ChoiceChipsView
     private lateinit var serverPanel: View
+    private lateinit var autoConnectSwitch: CompoundButton
     private lateinit var zAxisSwitch: CompoundButton
     private lateinit var characterCountingSwitch: CompoundButton
     private lateinit var checkLimitsSwitch: CompoundButton
@@ -233,6 +247,7 @@ class MainActivity : Activity() {
     private var overridesJob: Job? = null
     private var remoteJob: Job? = null
     private var cameraJob: Job? = null
+    private var autoConnectJob: Job? = null
 
     /* Suppresses listeners while settings are displayed. */
     private var displayingSettings = false
@@ -307,6 +322,7 @@ class MainActivity : Activity() {
 
         renderMachine(MachineSnapshot.initial())
 
+        if (savedInstanceState == null) autoConnectPending = true
         initializeMachineService()
 
         handleUsbIntent(intent)
@@ -375,6 +391,7 @@ class MainActivity : Activity() {
         settingsPanel = findViewById(R.id.settingsPanel)
         lowPowerChips = findViewById(R.id.chipsLowPower)
         serverPanel = findViewById(R.id.serverPanel)
+        autoConnectSwitch = findViewById(R.id.switchAutoConnect)
         zAxisSwitch = findViewById(R.id.switchZAxis)
         characterCountingSwitch = findViewById(R.id.switchCharacterCounting)
         checkLimitsSwitch = findViewById(R.id.switchCheckLimits)
@@ -693,6 +710,8 @@ class MainActivity : Activity() {
         service.manager?.let { manager ->
             observeMachineManager(manager)
         }
+
+        autoConnectAtLaunch(service)
     }
 
     private fun observeMachineManager(manager: MachineManager) {
@@ -753,6 +772,8 @@ class MainActivity : Activity() {
         remoteJob = null
         cameraJob?.cancel()
         cameraJob = null
+        autoConnectJob?.cancel()
+        autoConnectJob = null
     }
 
     private fun requireMachineManager(): MachineManager? {
@@ -793,7 +814,8 @@ class MainActivity : Activity() {
      * Android keeps the USB permission for this device: no more
      * permission request at each launch.
      *
-     * No automatic connection: the user still presses Connect.
+     * Plugging never connects by itself: the user presses Connect,
+     * or the attempt at launch is still waiting (SETTINGS).
      */
     private fun handleUsbIntent(intent: Intent?) {
         if (intent?.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) {
@@ -807,8 +829,9 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun findSupportedUsbDevice(): UsbDevice? {
+    private fun findSupportedUsbDevice(serialOnly: Boolean = false): UsbDevice? {
         val devices = usbManager.deviceList.values
+            .filter { !serialOnly || isUsbSerialAdapter(it) }
         return devices.firstOrNull {
             it.vendorId == SCULPFUN_VENDOR_ID && it.productId == SCULPFUN_PRODUCT_ID
         } ?: devices.firstOrNull()
@@ -836,6 +859,43 @@ class MainActivity : Activity() {
         }
     }
 
+    /*
+     * SETTINGS option: one connection attempt per launch. Only a
+     * serial adapter is tried (never a keyboard or a hub), and
+     * pressing Connect meanwhile replaces the attempt.
+     */
+    private fun autoConnectAtLaunch(service: MachineService) {
+        if (!autoConnectPending) return
+
+        autoConnectJob?.cancel()
+        autoConnectJob =
+            activityScope.launch {
+                if (service.settingsRepository.load().autoConnect && isOffline(service)) {
+                    appendLog("Connection at launch: looking for the CNC...")
+                    val device = withTimeoutOrNull(AUTO_CONNECT_WAIT_MS) {
+                        var found = findSupportedUsbDevice(serialOnly = true)
+                        while (found == null) {
+                            delay(AUTO_CONNECT_POLL_MS)
+                            found = findSupportedUsbDevice(serialOnly = true)
+                        }
+                        found
+                    }
+                    when {
+                        device == null -> appendLog("Connection at launch: no CNC detected.")
+                        !isOffline(service) -> Unit
+                        usbManager.hasPermission(device) -> connectDevice(service, device)
+                        else -> requestUsbPermission(device)
+                    }
+                }
+                // Not reached when the Activity is destroyed meanwhile.
+                ensureActive()
+                autoConnectPending = false
+            }
+    }
+
+    private fun isOffline(service: MachineService): Boolean =
+        service.snapshot.value.machineState == MachineState.Disconnected
+
     private fun connectUsbSerial() {
 
         val service = machineService
@@ -849,6 +909,14 @@ class MainActivity : Activity() {
             return
         }
 
+        if (service.snapshot.value.machineState == MachineState.Connecting) {
+            appendLog("Connection already in progress.")
+            return
+        }
+
+        autoConnectJob?.cancel()
+        autoConnectPending = false
+
         val device = findSupportedUsbDevice()
         if (device == null) {
             appendLog("No compatible USB device detected.")
@@ -859,6 +927,11 @@ class MainActivity : Activity() {
             connectAuthorizedDevice(device)
             return
         }
+
+        requestUsbPermission(device)
+    }
+
+    private fun requestUsbPermission(device: UsbDevice) {
 
         pendingUsbDevice = device
 
@@ -895,25 +968,27 @@ class MainActivity : Activity() {
             return
         }
 
-        activityScope.launch {
+        activityScope.launch { connectDevice(service, device) }
+    }
 
-            appendLog("Connecting...")
+    private suspend fun connectDevice(service: MachineService, device: UsbDevice) {
 
-            /* Short stabilization delay for CH34x. */
-            delay(200.milliseconds)
+        appendLog("Connecting...")
 
-            service.connect(device)
-                .onSuccess {
-                    service.manager?.let { observeMachineManager(it) }
-                    if (service.jobSnapshot.value.isRecoverable) {
-                        // Let the first status reports arrive (position, WCO).
-                        delay(1_500.milliseconds)
-                        showPage(PAGE_JOB)
-                        showRecoveryDialog()
-                    }
+        /* Short stabilization delay for CH34x. */
+        delay(200.milliseconds)
+
+        service.connect(device)
+            .onSuccess {
+                service.manager?.let { observeMachineManager(it) }
+                if (service.jobSnapshot.value.isRecoverable) {
+                    // Let the first status reports arrive (position, WCO).
+                    delay(1_500.milliseconds)
+                    showPage(PAGE_JOB)
+                    showRecoveryDialog()
                 }
-                .onFailure { /* Logged by the service. */ }
-        }
+            }
+            .onFailure { /* Logged by the service. */ }
     }
 
     private fun confirmDisconnect() {
@@ -1911,6 +1986,11 @@ class MainActivity : Activity() {
         framingFeedChips.onValueSelected = { value ->
             machineService?.updateSettings { it.copy(framingFeedRate = value) }
         }
+        autoConnectSwitch.setOnCheckedChangeListener { _, checked ->
+            if (!displayingSettings) {
+                machineService?.updateSettings { it.copy(autoConnect = checked) }
+            }
+        }
         zAxisSwitch.setOnCheckedChangeListener { _, checked ->
             if (!displayingSettings) {
                 machineService?.updateSettings { it.copy(zAxisEnabled = checked) }
@@ -2084,6 +2164,7 @@ class MainActivity : Activity() {
     private fun renderSettings(service: MachineService, settings: AppSettings) {
         displayingSettings = true
         lowPowerChips.selectValue(settings.lowPowerPercent)
+        autoConnectSwitch.isChecked = settings.autoConnect
         zAxisSwitch.isChecked = settings.zAxisEnabled
         characterCountingSwitch.isChecked = settings.characterCounting
         checkLimitsSwitch.isChecked = settings.checkMachineLimits

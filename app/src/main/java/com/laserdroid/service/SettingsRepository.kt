@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
@@ -45,6 +46,8 @@ data class AppSettings(
     val statistics: LaserStatistics = LaserStatistics(),
     /** Start the service and the screen when the phone boots. */
     val startOnBoot: Boolean = false,
+    /** Try to connect to the CNC once when LaserDroid is launched. */
+    val autoConnect: Boolean = false,
     val soundsEnabled: Boolean = true,
     val logLevel: LogLevel = LogLevel.INFO,
     /** LaserGRBL over Wi-Fi (Telnet 2323). */
@@ -112,6 +115,7 @@ class SettingsRepository(
         val STAT_LENS = longPreferencesKey("stat_lens_serviced_at")
         val STAT_BELTS = longPreferencesKey("stat_belts_serviced_at")
         val START_ON_BOOT = booleanPreferencesKey("start_on_boot")
+        val AUTO_CONNECT = booleanPreferencesKey("auto_connect")
         val SOUNDS = booleanPreferencesKey("sounds_enabled")
         val LOG_LEVEL = stringPreferencesKey("log_level")
         val REMOTE_ENABLED = booleanPreferencesKey("remote_enabled")
@@ -141,6 +145,13 @@ class SettingsRepository(
             .catch { emit(AppSettings()) }
             .stateIn(scope, SharingStarted.Eagerly, AppSettings())
 
+    /** Stored settings; unlike [settings], never the defaults before the first read. */
+    suspend fun load(): AppSettings =
+        dataStore.data
+            .map { preferences -> fromPreferences(preferences) }
+            .catch { emit(AppSettings()) }
+            .first()
+
     suspend fun update(transform: (AppSettings) -> AppSettings) {
         dataStore.edit { preferences ->
             val updated = transform(fromPreferences(preferences))
@@ -155,6 +166,7 @@ class SettingsRepository(
             preferences[Keys.STAT_LENS] = updated.statistics.lensServicedAtMillis
             preferences[Keys.STAT_BELTS] = updated.statistics.beltsServicedAtMillis
             preferences[Keys.START_ON_BOOT] = updated.startOnBoot
+            preferences[Keys.AUTO_CONNECT] = updated.autoConnect
             preferences[Keys.SOUNDS] = updated.soundsEnabled
             preferences[Keys.LOG_LEVEL] = updated.logLevel.name
             preferences[Keys.REMOTE_ENABLED] = updated.remoteEnabled
@@ -195,6 +207,7 @@ class SettingsRepository(
                 beltsServicedAtMillis = preferences[Keys.STAT_BELTS] ?: 0L
             ),
             startOnBoot = preferences[Keys.START_ON_BOOT] ?: defaults.startOnBoot,
+            autoConnect = preferences[Keys.AUTO_CONNECT] ?: defaults.autoConnect,
             soundsEnabled = preferences[Keys.SOUNDS] ?: defaults.soundsEnabled,
             logLevel = preferences[Keys.LOG_LEVEL]
                 ?.let { name -> LogLevel.entries.firstOrNull { it.name == name } }
