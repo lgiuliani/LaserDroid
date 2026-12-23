@@ -86,7 +86,7 @@ Never point the camera at the laser beam or its direct reflection.
   their text.
 - STATS: laser time, job time, jobs completed, lens cleaning and belts
   check reminders (confirmed once serviced).
-- Log of the app (level set in SETTINGS).
+- Log of the app (level set in SETTINGS). Results of the buttons and commands of this tab are always shown, whatever the level.
 
 ### SETTINGS
 
